@@ -1,105 +1,95 @@
-# HASHWATCH – File Integrity Monitoring System
+# HASHWATCH — File Integrity Monitoring System
 
 > *"Every File. Every Change. Every Time."*
 
-**HASHWATCH** is a beginner-friendly ethical hacking and cybersecurity desktop application built in Python. It detects file modifications, unauthorized additions, and unexpected deletions within user-designated directories by comparing cryptographic **SHA-256** checksums against a trusted baseline.
+**HASHWATCH** is a locally running File Integrity Monitoring (FIM) system built as an Ethical Hacking & Defensive Cybersecurity project. It monitors user-selected files and folders, computes cryptographic **SHA-256** fingerprints, establishes trusted baselines, and detects unauthorized modifications, deletions, and newly introduced files through a modern Security Operations Center (SOC) dashboard.
 
 ---
 
-## 🛡️ Project Objective
-
-In cybersecurity and digital forensics, **File Integrity Monitoring (FIM)** is a foundational defense mechanism. Attackers, backdoors, and malware often tamper with critical system configurations, script files, or system binaries. 
-
-HASHWATCH provides:
-- **Cryptographic Hashing:** Calculates unique SHA-256 digests for target files.
-- **Baseline Snapshotting:** Captures and stores reference states of selected directories.
-- **Discrepancy Detection:** Flags:
-  - 🟡 **Modified Files** (hash mismatch indicating content modification)
-  - 🔴 **Deleted Files** (files present in baseline but missing on disk)
-  - 🟢 **Added/New Files** (untracked files introduced after the baseline snapshot)
-- **Safe & Non-Destructive Design:** HASHWATCH operates strictly as an auditing tool. It **never** alters, encrypts, or automatically deletes monitored files.
-- **Scoped Monitoring:** Scans are strictly confined to user-selected folders—never system-wide scans by default.
-
----
-
-## ⚠️ Important Security Notice: Baseline Trust
-
-A File Integrity Monitor relies fundamentally on the **integrity of its baseline**. 
-If an attacker obtains write privileges to the storage location where baseline JSON files are saved, they can tamper with the baseline hashes to conceal malicious modifications.
-
-In production environments, baselines must be:
-1. Generated on known-clean systems.
-2. Stored on read-only media, cryptographically signed, or forwarded to write-once remote logging endpoints.
-
----
-
-## 📁 Project Directory Structure
+## Architecture
 
 ```text
-HASHWATCH/
-├── .gitignore              # Ignores virtual envs, caches, baselines, and reports
-├── requirements.txt        # Python package dependencies
-├── README.md               # Project documentation and setup guide
-├── main.py                 # Application entry point (CustomTkinter GUI launcher)
-├── hashwatch/              # Main application package
-│   ├── __init__.py         # Package metadata
-│   ├── core/               # Core business logic (hashing, baseline, scanner, etc.)
-│   │   └── __init__.py
-│   ├── ui/                 # CustomTkinter user interface components
-│   │   └── __init__.py
-│   └── data/               # Local data storage for baselines & scan history (untracked)
-│       ├── __init__.py
-│       └── .gitkeep
-└── tests/                  # Automated test suite (pytest)
-    ├── __init__.py
-    └── test_imports.py     # Verification tests for package architecture
+React Frontend (http://localhost:5173)
+        │
+        ▼  REST API (CORS restricted to localhost)
+FastAPI Local Backend (http://127.0.0.1:8000)
+        │
+        ▼
+Python Security Engine (hashlib, pathlib, watchdog, ReportLab)
+        │
+        ▼
+Local JSON Storage (backend/data/) & PDF Reports (backend/reports/)
 ```
 
 ---
 
-## 🛠️ Technology Stack
+## Technology Stack
 
-- **Language:** Python 3.11+
-- **GUI:** [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter) (Modern desktop UI)
-- **Cryptography:** Python Standard Library `hashlib` (SHA-256)
-- **Path Operations:** Python Standard Library `pathlib` and `os`
-- **Data Serialization:** Python Standard Library `json`
-- **Real-Time Monitoring:** `watchdog` (filesystem events)
-- **Report Generation:** `ReportLab` (PDF summary reports)
+- **Frontend:** React, Vite, JavaScript, Tailwind CSS, Framer Motion, Lucide React, GSAP, Lenis
+- **Backend:** Python 3.11+, FastAPI, Uvicorn, `hashlib` (SHA-256), `pathlib`, `os`, `json`, `watchdog`
+- **Reporting:** ReportLab (PDF)
 - **Testing:** `pytest`
 
 ---
 
-## 🚀 Getting Started
+## Important Security Notice & Limitations
 
-### 1. Prerequisites
-Ensure you have Python 3.11 or newer installed on your system.
+1. **Detection, Not Prevention:** SHA-256 cryptographic hashing detects content changes reliably, but it does **not** prevent an attacker from modifying files.
+2. **Baseline Integrity:** A baseline stored in a writable local directory (`backend/data/`) can potentially be tampered with if an attacker gains write access to that folder. In production environments, baselines should be stored on read-only media, cryptographically signed, or shipped to a remote write-once log server.
+3. **Local-Only Binding:** The FastAPI backend binds strictly to `127.0.0.1:8000` and is never exposed to the public internet.
+4. **Non-Destructive Auditing:** HASHWATCH never modifies, deletes, encrypts, or executes monitored files.
 
-### 2. Set Up a Virtual Environment (Recommended)
+---
 
-In PowerShell / Terminal:
-```powershell
-# Navigate to the project root
-cd d:\VsCode\Hashwatch\HASHWATCH
+## Project Structure
 
-# Create a virtual environment named 'venv'
-python -m venv venv
-
-# Activate the virtual environment (Windows PowerShell)
-.\venv\Scripts\Activate.ps1
+```text
+HASHWATCH/
+├── frontend/               # React + Vite + Tailwind CSS application
+├── backend/                # FastAPI + Python Security Engine
+│   ├── app/
+│   │   ├── api/            # REST API endpoints
+│   │   ├── core/           # Hashing, scanning, baseline, verification
+│   │   ├── services/       # Monitoring & reporting services
+│   │   ├── models/         # Pydantic request/response schemas
+│   │   ├── storage/        # JSON persistence layer
+│   │   └── utils/          # Path & logging helpers
+│   ├── data/               # Untracked local baseline & scan history JSON
+│   ├── reports/            # Untracked generated PDF reports
+│   └── tests/              # Automated pytest suite
+├── docs/                   # Project, API, and Testing documentation
+├── run_hashwatch.bat       # One-click Windows launcher
+└── README.md
 ```
 
-### 3. Install Dependencies
+---
+
+## Getting Started (Windows)
+
+### Quick Launch
+Once dependencies are installed, double-click **`run_hashwatch.bat`** or run it from PowerShell:
 ```powershell
+.\run_hashwatch.bat
+```
+
+### Manual Backend Setup & Run
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-### 4. Run the Application
+### Manual Frontend Setup & Run
 ```powershell
-python main.py
+cd frontend
+npm install
+npm run dev
 ```
 
-### 5. Run the Test Suite
+### Running Backend Tests
 ```powershell
-pytest -v
+cd backend
+.\.venv\Scripts\python.exe -m pytest -v
 ```
