@@ -19,11 +19,11 @@ export function ConfirmModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.18 }}
-            className="w-full max-w-md bg-hw-card border border-hw-border rounded-xl p-6 shadow-2xl"
+            className="w-full max-w-md bg-hw-card border border-hw-border rounded-xl p-6 shadow-modal"
           >
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-hw-warning/10 border border-hw-warning/30 flex items-center justify-center text-hw-warning">
+                <div className="w-9 h-9 rounded-lg bg-hw-warning/10 border border-hw-warning/30 flex items-center justify-center text-hw-warning shrink-0">
                   <AlertTriangle className="w-5 h-5" />
                 </div>
                 <h3 className="text-base font-semibold text-hw-text">{title}</h3>
@@ -44,7 +44,7 @@ export function ConfirmModal({
                 type="button"
                 onClick={onCancel}
                 disabled={loading}
-                className="px-4 py-2 rounded-lg text-sm font-medium bg-hw-bg-secondary hover:bg-hw-card-elevated border border-hw-border text-hw-text-secondary transition-colors"
+                className="px-4 py-2 rounded-lg text-sm font-medium bg-hw-bg hover:bg-hw-card-elevated border border-hw-border text-hw-text-secondary transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -52,7 +52,7 @@ export function ConfirmModal({
                 type="button"
                 onClick={onConfirm}
                 disabled={loading}
-                className="px-4 py-2 rounded-lg text-sm font-medium bg-hw-warning text-hw-bg hover:opacity-90 transition-opacity disabled:opacity-50"
+                className="px-4 py-2 rounded-lg text-sm font-semibold bg-hw-warning text-hw-bg hover:bg-hw-accent-hover transition-colors disabled:opacity-50"
               >
                 {loading ? 'Processing...' : confirmLabel}
               </button>

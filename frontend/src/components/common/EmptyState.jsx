@@ -6,10 +6,10 @@ export function EmptyState({ icon: Icon, title, description, action }) {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
-      className="bg-hw-card/60 border border-dashed border-hw-border-strong rounded-xl p-10 text-center flex flex-col items-center justify-center"
+      className="bg-hw-card/50 border border-dashed border-hw-border-strong rounded-xl p-10 text-center flex flex-col items-center justify-center"
     >
       {Icon && (
-        <div className="w-11 h-11 rounded-lg bg-hw-card-elevated border border-hw-border flex items-center justify-center text-hw-accent mb-4">
+        <div className="w-11 h-11 rounded-lg bg-hw-card-elevated border border-hw-border flex items-center justify-center text-hw-text-muted mb-4">
           <Icon className="w-5 h-5" />
         </div>
       )}

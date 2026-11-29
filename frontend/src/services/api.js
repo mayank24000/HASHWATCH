@@ -68,3 +68,48 @@ export function runIntegrityScan() {
 export function getScanHistory() {
   return requestJson('/scan/history');
 }
+
+export function startMonitoring() {
+  return requestJson('/monitor/start', {
+    method: 'POST',
+  });
+}
+
+export function stopMonitoring() {
+  return requestJson('/monitor/stop', {
+    method: 'POST',
+  });
+}
+
+export function getMonitoringStatus() {
+  return requestJson('/monitor/status');
+}
+
+export function getSecurityEvents(eventType = 'ALL', severity = 'ALL') {
+  const params = new URLSearchParams();
+  if (eventType && eventType !== 'ALL') params.set('event_type', eventType);
+  if (severity && severity !== 'ALL') params.set('severity', severity);
+  const qs = params.toString();
+  return requestJson(`/events${qs ? `?${qs}` : ''}`);
+}
+
+// --- Reports ----------------------------------------------------------------
+
+/** Trigger PDF generation for the latest scan (or a specific scan_id). */
+export function generateReport(scanId = null) {
+  const qs = scanId ? `?scan_id=${encodeURIComponent(scanId)}` : '';
+  return requestJson(`/reports/generate${qs}`, { method: 'POST' });
+}
+
+/** List all previously generated PDF reports. */
+export function listReports() {
+  return requestJson('/reports');
+}
+
+/**
+ * Returns the full download URL for a given PDF filename.
+ * The browser can be redirected to this URL to trigger a file download.
+ */
+export function getReportDownloadUrl(filename) {
+  return `${API_BASE_URL}/reports/${encodeURIComponent(filename)}`;
+}

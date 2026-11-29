@@ -5,9 +5,16 @@
 @layer base {
   html,
   body {
-    background-color: #080B12;
-    color: #F0F5FF;
+    background-color: #0E1F1F;
+    color: #E8F1E8;
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Base input / select reset for the dark theme */
+  input, select, textarea {
+    color-scheme: dark;
   }
 }
 
@@ -15,18 +22,24 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle dark scrollbar for security console readability */
+/* ── Scrollbar — refined dark forest style ─────────────────────── */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: #080B12;
+  background: #0E1F1F;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1E2A40;
+  background: #243E3E;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #2B3B58;
+  background: #2E5050;
+}
+
+/* ── Amber focus ring for all interactive elements ─────────────── */
+:focus-visible {
+  outline: 2px solid #FFB547;
+  outline-offset: 2px;
 }

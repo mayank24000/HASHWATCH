@@ -7,10 +7,14 @@ import {
   getBaseline,
   getDashboard,
   getMonitoredFiles,
+  getMonitoringStatus,
   getScanHistory,
+  getSecurityEvents,
   removePath,
   runIntegrityScan,
   selectPaths,
+  startMonitoring,
+  stopMonitoring,
 } from './services/api';
 import { Sidebar, NAV_ITEMS } from './components/layout/Sidebar';
 import { TopBar } from './components/layout/TopBar';
@@ -42,6 +46,14 @@ function App() {
   });
   const [baselineInfo, setBaselineInfo] = useState(null);
   const [scanHistory, setScanHistory] = useState([]);
+  const [monitorStatus, setMonitorStatus] = useState({
+    active: false,
+    started_at: null,
+    watched_targets: [],
+    event_count: 0,
+    last_error: null,
+  });
+  const [securityEvents, setSecurityEvents] = useState([]);
 
   const [toast, setToast] = useState(null);
   const [confirmReplaceOpen, setConfirmReplaceOpen] = useState(false);
@@ -59,16 +71,20 @@ function App() {
     try {
       await checkBackendHealth();
       setOnline(true);
-      const [dash, files, base, hist] = await Promise.all([
+      const [dash, files, base, hist, monStat, evts] = await Promise.all([
         getDashboard(),
         getMonitoredFiles(),
         getBaseline(),
         getScanHistory(),
+        getMonitoringStatus(),
+        getSecurityEvents(),
       ]);
       setDashboard(dash);
       setFilesData(files);
       setBaselineInfo(base);
       setScanHistory(hist.scans || []);
+      setMonitorStatus(monStat);
+      setSecurityEvents(evts.events || []);
     } catch (err) {
       setOnline(false);
       showToast('error', err.message || 'Backend engine is unreachable at 127.0.0.1:8000');
@@ -80,6 +96,54 @@ function App() {
   useEffect(() => {
     refreshAll();
   }, [refreshAll]);
+
+  // Lightweight polling while real-time watchdog monitoring is active
+  useEffect(() => {
+    if (!monitorStatus?.active || !online) return undefined;
+    const timer = setInterval(async () => {
+      try {
+        const [monStat, evts] = await Promise.all([
+          getMonitoringStatus(),
+          getSecurityEvents(),
+        ]);
+        setMonitorStatus(monStat);
+        setSecurityEvents(evts.events || []);
+      } catch {
+        // Ignore transient poll errors; full refresh handles offline state
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [monitorStatus?.active, online]);
+
+  const handleStartMonitoring = async () => {
+    setBusyAction('monitor');
+    try {
+      const status = await startMonitoring();
+      setMonitorStatus(status);
+      const evts = await getSecurityEvents();
+      setSecurityEvents(evts.events || []);
+      showToast('success', 'Real-time monitoring started.');
+    } catch (err) {
+      showToast('error', err.message);
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleStopMonitoring = async () => {
+    setBusyAction('monitor');
+    try {
+      const status = await stopMonitoring();
+      setMonitorStatus(status);
+      const evts = await getSecurityEvents();
+      setSecurityEvents(evts.events || []);
+      showToast('success', 'Real-time monitoring stopped.');
+    } catch (err) {
+      showToast('error', err.message);
+    } finally {
+      setBusyAction('');
+    }
+  };
 
   const handleAddPath = async (rawPath) => {
     setBusyAction('select');
@@ -176,7 +240,7 @@ function App() {
                 className="relative w-64 bg-hw-bg-secondary border-r border-hw-border h-full p-4 flex flex-col"
               >
                 <div className="flex items-center justify-between mb-6">
-                  <span className="text-sm font-semibold text-hw-text">HASHWATCH</span>
+                  <span className="text-sm font-bold text-hw-text">HASHWATCH</span>
                   <button
                     type="button"
                     onClick={() => setMobileNavOpen(false)}
@@ -185,7 +249,7 @@ function App() {
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <nav className="space-y-1">
+                <nav className="space-y-0.5">
                   {NAV_ITEMS.map((item) => {
                     const Icon = item.icon;
                     const active = activePage === item.id;
@@ -197,10 +261,10 @@ function App() {
                           setActivePage(item.id);
                           setMobileNavOpen(false);
                         }}
-                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-medium ${
+                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors ${
                           active
-                            ? 'bg-hw-card-elevated text-hw-accent'
-                            : 'text-hw-text-secondary hover:text-hw-text'
+                            ? 'bg-hw-accent/15 text-hw-accent'
+                            : 'text-hw-text-secondary hover:text-hw-text hover:bg-hw-card/60'
                         }`}
                       >
                         <Icon className="w-4 h-4" />
@@ -219,6 +283,7 @@ function App() {
           <TopBar
             activePage={activePage}
             overallStatus={dashboard?.overall_status}
+            monitorActive={Boolean(monitorStatus?.active)}
             online={online}
             loading={loading}
             busyAction={busyAction}
@@ -314,8 +379,13 @@ function App() {
                 )}
                 {activePage === 'events' && (
                   <SecurityEventsPage
-                    scanHistory={scanHistory}
-                    onInspectFile={setInspectedFile}
+                    monitorStatus={monitorStatus}
+                    securityEvents={securityEvents}
+                    busyAction={busyAction}
+                    online={online}
+                    hasTargets={(filesData.targets || []).length > 0}
+                    onStartMonitoring={handleStartMonitoring}
+                    onStopMonitoring={handleStopMonitoring}
                   />
                 )}
                 {activePage === 'reports' && (
