@@ -253,6 +253,7 @@ class FimService:
         summary["duration_seconds"] = round(time.perf_counter() - started, 6)
         summary["targets"] = list(targets)
         summary["baseline_file_count"] = len(baseline.get("files", {}))
+        summary["baseline_schema_version"] = baseline.get("schema_version", 1)
         summary["baseline_targets"] = list(baseline.get("targets", []))
         self.store.append_scan_result(summary)
         return summary

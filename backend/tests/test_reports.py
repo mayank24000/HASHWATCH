@@ -13,11 +13,18 @@ import os
 from pathlib import Path
 import tempfile
 import pytest
+import time
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.storage.json_store import JsonStore
 from app.core.config import REPORTS_DIR
+from app.api import fim as fim_api
+from app.api import monitor as monitor_api
+from app.api import reports as reports_api
+from app.services.fim_service import FimService
+from app.services.monitor_service import MonitorService
+from app.services.report_service import ReportService
 
 
 # ---------------------------------------------------------------------------
@@ -241,3 +248,105 @@ class TestReportsAPI:
         assert dl_response.status_code == 200
         assert dl_response.headers["content-type"] == "application/pdf"
         assert dl_response.content[:4] == b"%PDF"
+
+
+def test_phase4_complete_workflow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Exercise selection through scan history, real-time events, and PDF download."""
+    import app.services.report_service as report_module
+
+    monitored = tmp_path / "watched"
+    monitored.mkdir()
+    sample = monitored / "config.ini"
+    sample.write_text("mode=trusted", encoding="utf-8")
+    store = JsonStore(data_dir=tmp_path / "state")
+    fim = FimService(store=store)
+    monitor = MonitorService(store=store)
+    report_dir = tmp_path / "reports"
+    report_dir.mkdir()
+
+    monkeypatch.setattr(fim_api, "get_fim_service", lambda: fim)
+    monkeypatch.setattr(monitor_api, "get_monitor_service", lambda: monitor)
+    monkeypatch.setattr(report_module, "REPORTS_DIR", report_dir)
+    monkeypatch.setattr(reports_api, "REPORTS_DIR", report_dir)
+    monkeypatch.setattr(reports_api, "_report_service", ReportService(store=store))
+
+    with TestClient(app) as client:
+        assert client.post("/api/files/select", json={"paths": [str(monitored)]}).status_code == 200
+        assert client.post("/api/baseline/create", json={"confirm_replace": False}).status_code == 201
+        baseline_before = store.get_baseline()
+
+        first_scan = client.post("/api/scan").json()
+        assert first_scan["overall_status"] == "SECURE"
+        assert first_scan["files_scanned"] == 1
+        assert first_scan["duration_seconds"] >= 0
+
+        sample.write_text("mode=changed", encoding="utf-8")
+        second_response = client.post("/api/scan")
+        assert second_response.status_code == 200
+        second_scan = second_response.json()
+        assert second_scan["modified"] == 1
+        assert second_scan["results"][0]["status"] == "MODIFIED"
+
+        start_response = client.post("/api/monitor/start")
+        assert start_response.status_code == 200
+        try:
+            time.sleep(0.7)
+            sample.write_text("mode=event-change", encoding="utf-8")
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline and not client.get("/api/events?event_type=MODIFIED").json()["events"]:
+                time.sleep(0.1)
+            event_response = client.get("/api/events?event_type=MODIFIED")
+            assert event_response.status_code == 200
+            assert any(event["file_path"].endswith("config.ini") for event in event_response.json()["events"])
+        finally:
+            assert client.post("/api/monitor/stop").json()["active"] is False
+
+        history_response = client.get("/api/scan/history")
+        assert history_response.status_code == 200
+        scans = history_response.json()["scans"]
+        assert [scan["scan_id"] for scan in scans[:2]] == [second_scan["scan_id"], first_scan["scan_id"]]
+        assert scans[0]["results"][0]["status"] == "MODIFIED"
+
+        assert store.get_baseline() == baseline_before
+        generated = client.post(f"/api/reports/generate?scan_id={second_scan['scan_id']}")
+        assert generated.status_code == 200
+        filename = generated.json()["report"]["filename"]
+        downloaded = client.get(f"/api/reports/{filename}")
+        assert downloaded.status_code == 200
+        assert downloaded.content.startswith(b"%PDF")
+
+
+def test_pdf_wraps_escaped_long_paths_hashes_and_events(store_with_scan, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Very long file metadata and markup characters render without breaking the PDF."""
+    import app.services.report_service as report_module
+
+    store, scan = store_with_scan
+    long_path = "C:/evidence/" + ("unusually_long_segment_" * 25) + "&<sample>.bin"
+    scan["targets"] = [long_path]
+    scan["results"].append({
+        "path": long_path,
+        "status": "ERROR",
+        "baseline_sha256": "a" * 128,
+        "current_sha256": None,
+        "size": None,
+        "error": "read denied & <locked>",
+    })
+    scan["errors"] = 1
+    scan["overall_status"] = "WARNING"
+    store.append_scan_result(scan)
+    store.append_event({
+        "event_id": "event-1",
+        "event_type": "MODIFIED",
+        "file_path": long_path,
+        "timestamp": "2024-01-03T00:00:00+00:00",
+        "severity": "HIGH",
+        "description": "Changed & reviewed <manually>",
+    })
+
+    report_dir = tmp_path / "reports"
+    report_dir.mkdir()
+    monkeypatch.setattr(report_module, "REPORTS_DIR", report_dir)
+    result = ReportService(store=store).generate_report(scan_id=scan["scan_id"])
+
+    assert (report_dir / result["filename"]).read_bytes().startswith(b"%PDF")
+    assert result["file_size_bytes"] > 0

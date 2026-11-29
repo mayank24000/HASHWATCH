@@ -5,8 +5,8 @@
 @layer base {
   html,
   body {
-    background-color: #080B12;
-    color: #F0F5FF;
+    background-color: #142B2B;
+    color: #E8F1E8;
     font-family: 'Geist', 'Inter', system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -28,31 +28,31 @@
   height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: #080B12;
+  background: #142B2B;
 }
 ::-webkit-scrollbar-thumb {
-  background: #263449;
+  background: #2E4A4A;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3A4D68;
+  background: #3B5B58;
 }
 
 /* ── Amber focus ring for all interactive elements ─────────────── */
 :focus-visible {
-  outline: 2px solid #73E0FF;
+  outline: 2px solid #FFB547;
   outline-offset: 2px;
 }
 
 body { min-width: 320px; }
-::selection { background: rgba(115, 224, 255, .2); color: #F0F5FF; }
+::selection { background: rgba(255, 181, 71, .2); color: #E8F1E8; }
 button, a, input, select { transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, transform 160ms ease; }
 button:active { transform: translateY(1px); }
 .app-backdrop {
-  background-image: radial-gradient(ellipse at 58% -20%, rgba(65, 114, 156, .12), transparent 58%), linear-gradient(rgba(108, 139, 177, .025) 1px, transparent 1px), linear-gradient(90deg, rgba(108, 139, 177, .025) 1px, transparent 1px);
+  background-image: radial-gradient(ellipse at 58% -20%, rgba(255, 181, 71, .045), transparent 58%), linear-gradient(rgba(173, 189, 173, .025) 1px, transparent 1px), linear-gradient(90deg, rgba(173, 189, 173, .025) 1px, transparent 1px);
   background-size: auto, 36px 36px, 36px 36px;
 }
-.eyebrow { color: #73E0FF; font: 600 10px/1.4 'JetBrains Mono', monospace; letter-spacing: .14em; text-transform: uppercase; }
+.eyebrow { color: #FFB547; font: 600 10px/1.4 'JetBrains Mono', monospace; letter-spacing: .14em; text-transform: uppercase; }
 .data-table th { font-family: 'JetBrains Mono', monospace; letter-spacing: .08em; }
 .data-table tbody tr { transition: background-color 150ms ease; }
-.data-table tbody tr:hover { background-color: rgba(115, 224, 255, .035); }
+.data-table tbody tr:hover { background-color: rgba(255, 181, 71, .035); }

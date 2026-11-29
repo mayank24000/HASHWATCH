@@ -27,7 +27,8 @@ function ScanDetailModal({ scan, onClose }) {
               Scan #{scan.scan_id} — Detail View
             </h3>
             <p className="text-xs text-hw-text-muted font-mono mt-0.5">
-              {formatTimestamp(scan.scanned_at)}
+              {formatTimestamp(scan.scanned_at)} · {scan.files_scanned ?? Math.max(0, scan.total_files - (scan.deleted || 0))} file(s) scanned
+              {scan.duration_seconds != null ? ` · ${Number(scan.duration_seconds).toFixed(3)}s` : ''}
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -39,13 +40,14 @@ function ScanDetailModal({ scan, onClose }) {
         </div>
 
         {/* Summary stats */}
-        <div className="grid grid-cols-5 gap-3 px-6 py-4 border-b border-hw-border shrink-0">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 px-6 py-4 border-b border-hw-border shrink-0">
           {[
-            { label: 'Total',     value: scan.total_files, color: 'text-hw-text' },
+            { label: 'Scanned',   value: scan.files_scanned ?? Math.max(0, scan.total_files - (scan.deleted || 0)), color: 'text-hw-text' },
             { label: 'Unchanged', value: scan.unchanged,   color: 'text-hw-success' },
             { label: 'Modified',  value: scan.modified,    color: 'text-hw-warning' },
             { label: 'Deleted',   value: scan.deleted,     color: 'text-hw-danger' },
             { label: 'New',       value: scan.new,         color: 'text-hw-accent' },
+            { label: 'Errors',    value: scan.errors,      color: 'text-hw-danger' },
           ].map(({ label, value, color }) => (
             <div key={label} className="bg-hw-bg border border-hw-border rounded-lg px-3 py-2.5 text-center">
               <span className="text-[10px] text-hw-text-muted block">{label}</span>
@@ -124,6 +126,9 @@ export function IntegrityScansPage({
   scanHistory,
   busyAction,
   online,
+  loading = false,
+  error = '',
+  onRefresh,
   onRunScan,
   onInspectFile,
 }) {
@@ -141,7 +146,7 @@ export function IntegrityScansPage({
       <motion.section
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        className="bg-[#101927] border border-hw-border rounded-xl p-6 sm:p-7 relative overflow-hidden"
+        className="bg-hw-bg-secondary border border-hw-border rounded-xl p-6 sm:p-7 relative overflow-hidden"
       >
         <div className="absolute right-[-34px] top-[-82px] w-64 h-64 rounded-full border border-hw-accent/[.07] pointer-events-none" />
         <div className="absolute right-[-4px] top-[-52px] w-48 h-48 rounded-full border border-hw-accent/[.07] pointer-events-none" />
@@ -248,7 +253,16 @@ export function IntegrityScansPage({
           </span>
         </div>
 
-        {scanHistory.length === 0 ? (
+        {loading ? (
+          <div className="space-y-2 p-5" aria-label="Loading scan history">
+            {[0, 1, 2].map((row) => <div key={row} className="h-11 rounded-md bg-hw-bg border border-hw-border animate-pulse" />)}
+          </div>
+        ) : error ? (
+          <div role="alert" className="m-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-hw-danger/25 bg-hw-danger/[.06] px-4 py-4">
+            <div><p className="text-xs font-medium text-hw-danger">Scan history unavailable</p><p className="text-xs text-hw-text-secondary mt-1">{error}</p></div>
+            <button type="button" onClick={onRefresh} className="px-3 py-2 rounded-md border border-hw-border bg-hw-bg text-xs text-hw-text-secondary hover:text-hw-text">Retry</button>
+          </div>
+        ) : scanHistory.length === 0 ? (
           <div className="p-6">
             <EmptyState
               icon={ShieldCheck}
@@ -263,11 +277,14 @@ export function IntegrityScansPage({
                 <tr>
                   <th className="px-4 py-2.5 font-medium">Scan ID</th>
                   <th className="px-4 py-2.5 font-medium">Timestamp</th>
+                  <th className="px-4 py-2.5 font-medium">Duration</th>
+                  <th className="px-4 py-2.5 font-medium">Files scanned</th>
                   <th className="px-4 py-2.5 font-medium">Result</th>
                   <th className="px-4 py-2.5 font-medium">Unchanged</th>
                   <th className="px-4 py-2.5 font-medium">Modified</th>
                   <th className="px-4 py-2.5 font-medium">Deleted</th>
                   <th className="px-4 py-2.5 font-medium">New</th>
+                  <th className="px-4 py-2.5 font-medium">Errors</th>
                   <th className="px-4 py-2.5 font-medium text-right">Detail</th>
                 </tr>
               </thead>
@@ -281,6 +298,12 @@ export function IntegrityScansPage({
                     <td className="px-4 py-3 font-mono text-hw-text-secondary">
                       {formatTimestamp(scan.scanned_at)}
                     </td>
+                    <td className="px-4 py-3 font-mono text-hw-text-secondary">
+                      {scan.duration_seconds != null ? `${Number(scan.duration_seconds).toFixed(3)}s` : '—'}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-hw-text-secondary">
+                      {scan.files_scanned ?? Math.max(0, scan.total_files - (scan.deleted || 0))}
+                    </td>
                     <td className="px-4 py-3">
                       <StatusBadge status={scan.overall_status} />
                     </td>
@@ -288,6 +311,7 @@ export function IntegrityScansPage({
                     <td className="px-4 py-3 text-hw-warning">{scan.modified}</td>
                     <td className="px-4 py-3 text-hw-danger">{scan.deleted}</td>
                     <td className="px-4 py-3 text-hw-accent">{scan.new}</td>
+                    <td className="px-4 py-3 text-hw-danger">{scan.errors ?? 0}</td>
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"

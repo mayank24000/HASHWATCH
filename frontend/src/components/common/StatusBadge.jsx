@@ -1,8 +1,7 @@
 /**
  * StatusBadge — Tactical Modern palette.
  *
- * Uses only Deep Forest / Mist / Amber plus semantic red/green.
- * No cyan, purple, blue, or neon colours.
+ * Uses Deep Forest, Mist, Amber, and neutral green-gray status treatments.
  */
 
 const STATUS_CONFIG = {

@@ -35,6 +35,7 @@ function App() {
 
   const [online, setOnline] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [dataError, setDataError] = useState('');
   const [busyAction, setBusyAction] = useState('');
 
   const [dashboard, setDashboard] = useState(null);
@@ -107,8 +108,10 @@ function App() {
       setMonitorStatus(monStat);
       setSecurityEvents(evts.events || []);
       setEventsError('');
+      setDataError('');
     } catch (err) {
       setOnline(false);
+      setDataError(err.message || 'Unable to load HASHWATCH data.');
       setEventsError(err.message || 'Unable to load security events.');
       showToast('error', err.message || 'Backend engine is unreachable at 127.0.0.1:8000');
     } finally {
@@ -379,6 +382,9 @@ function App() {
                     scanHistory={scanHistory}
                     busyAction={busyAction}
                     online={online}
+                    loading={loading}
+                    error={dataError}
+                    onRefresh={refreshAll}
                     onRunScan={handleRunScan}
                     onInspectFile={setInspectedFile}
                   />

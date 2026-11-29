@@ -40,9 +40,9 @@ HW_PANEL = colors.HexColor("#1A3333")
 HW_ELEVATED = colors.HexColor("#203D3D")
 HW_ACCENT = colors.HexColor("#FFB547")
 HW_SECONDARY = colors.HexColor("#ADBDAD")
-HW_SUCCESS = colors.HexColor("#88C99B")
+HW_SUCCESS = colors.HexColor("#ADBDAD")
 HW_WARNING = colors.HexColor("#FFB547")
-HW_DANGER = colors.HexColor("#E8796F")
+HW_DANGER = colors.HexColor("#D5DDD5")
 HW_TEXT = colors.HexColor("#E8F1E8")
 HW_TEXT_SECONDARY = colors.HexColor("#ADBDAD")
 HW_BORDER = colors.HexColor("#345151")
@@ -210,11 +210,6 @@ def _short_hash(h: str | None) -> str:
     return h or "—"
 
 
-def _truncate_path(path: str, max_len: int = 55) -> str:
-    """Compatibility helper: retain full paths and rely on wrapped PDF cells."""
-    return path
-
-
 def _safe(value: Any) -> str:
     """Escape stored/user-controlled values before inserting them into Paragraph markup."""
     return escape(str(value if value is not None else "—"))
@@ -278,7 +273,8 @@ class ReportService:
             scan = history[0]  # most recent
 
         baseline_info = self.store.get_baseline()
-        targets = list(scan.get("targets") or self.store.get_targets())
+        has_target_snapshot = "targets" in scan
+        targets = list(scan.get("targets", []) if has_target_snapshot else self.store.get_targets())
         events = self._events_since_scan(self.store.get_events(), scan)
         generated_at = datetime.now(timezone.utc).isoformat()
 
@@ -383,7 +379,7 @@ class ReportService:
         story += self._build_baseline_section(styles, baseline_info, targets, scan)
 
         # ---- monitored targets --------------------------------------------
-        story += self._build_targets_section(styles, targets, page_w, margin)
+        story += self._build_targets_section(styles, targets, page_w, margin, "targets" in scan)
 
         # ---- scan results table -------------------------------------------
         story += self._build_results_table(styles, scan, page_w, margin)
@@ -400,16 +396,31 @@ class ReportService:
     # Section builders
     # ------------------------------------------------------------------
 
-    def _build_header(self, styles: dict, scan: dict) -> list:
-        generated_at = _fmt_ts(datetime.now(timezone.utc).isoformat())
+    @staticmethod
+    def _draw_page(canvas: Canvas, doc: SimpleDocTemplate) -> None:
+        """Paint the Tactical Modern page surface and a consistent page footer."""
+        page_w, page_h = doc.pagesize
+        canvas.saveState()
+        canvas.setFillColor(HW_BG)
+        canvas.rect(0, 0, page_w, page_h, fill=1, stroke=0)
+        canvas.setStrokeColor(HW_BORDER)
+        canvas.setLineWidth(0.5)
+        canvas.line(doc.leftMargin, 12 * mm, page_w - doc.rightMargin, 12 * mm)
+        canvas.setFillColor(HW_TEXT_SECONDARY)
+        canvas.setFont("Helvetica", 7)
+        canvas.drawString(doc.leftMargin, 8 * mm, "HASHWATCH  ·  Every File. Every Change. Every Time.")
+        canvas.drawRightString(page_w - doc.rightMargin, 8 * mm, f"Page {canvas.getPageNumber()}")
+        canvas.restoreState()
+
+    def _build_header(self, styles: dict, scan: dict, generated_at: str) -> list:
         return [
             Paragraph("HASHWATCH", styles["title"]),
             Paragraph("Every File. Every Change. Every Time.", styles["tagline"]),
             Spacer(1, 2 * mm),
             Paragraph(
-                f"Security Assessment Report  •  "
-                f"Scan #{scan.get('scan_id', '—')}  •  "
-                f"Generated {generated_at}",
+                f"SECURITY REPORT  ·  Scan ID: {_safe(scan.get('scan_id', '—'))}<br/>"
+                f"Scan timestamp: {_safe(_fmt_ts(scan.get('scanned_at')))}  ·  "
+                f"Generated: {_safe(_fmt_ts(generated_at))}",
                 styles["right"],
             ),
             _hr(HW_ACCENT),
@@ -419,15 +430,15 @@ class ReportService:
     def _build_verdict(self, styles: dict, scan: dict) -> list:
         status = scan.get("overall_status", "UNKNOWN")
         verdict_map = {
-            "CLEAN":     ("✓ SYSTEM INTEGRITY VERIFIED", styles["status_ok"]),
-            "MODIFIED":  ("⚠ INTEGRITY VIOLATIONS DETECTED", styles["status_warn"]),
-            "DELETED":   ("✗ FILES MISSING — INTEGRITY COMPROMISED", styles["status_bad"]),
-            "NEW":       ("! UNAUTHORISED FILES DETECTED", styles["status_warn"]),
-            "UNVERIFIED":("— UNVERIFIED — NO BASELINE COMPARISON MADE", styles["status_warn"]),
+            "SECURE": ("NO DIFFERENCES OBSERVED IN SCANNED FILES", styles["status_ok"]),
+            "CLEAN": ("NO DIFFERENCES OBSERVED IN SCANNED FILES", styles["status_ok"]),
+            "ALERT": ("BASELINE DIFFERENCES DETECTED — REVIEW RESULTS", styles["status_bad"]),
+            "WARNING": ("SCAN INCOMPLETE — REVIEW FILE ERRORS", styles["status_warn"]),
+            "UNVERIFIED": ("UNVERIFIED — NO BASELINE COMPARISON MADE", styles["status_warn"]),
         }
         label, vstyle = verdict_map.get(
             status.upper(),
-            (f"STATUS: {status}", styles["status_warn"]),
+            (f"SCAN STATUS: {_safe(status)}", styles["status_warn"]),
         )
 
         return [
@@ -450,9 +461,9 @@ class ReportService:
             )
 
         # Simple approach: use a table with two rows (labels + values)
-        labels = ["Total Files", "Unchanged", "Modified", "Deleted", "New", "Errors"]
+        labels = ["Files Scanned", "Unchanged", "Modified", "Deleted", "New", "Errors"]
         values = [
-            str(scan.get("total_files", 0)),
+            str(scan.get("files_scanned", max(0, scan.get("total_files", 0) - scan.get("deleted", 0)))),
             str(scan.get("unchanged", 0)),
             str(scan.get("modified", 0)),
             str(scan.get("deleted", 0)),
@@ -500,49 +511,63 @@ class ReportService:
                 ("RIGHTPADDING", (0, 0), (-1, -1), 4),
             ])
         )
-        return [
+        output = [
             Paragraph("SCAN SUMMARY", styles["section_heading"]),
             tbl,
-            Spacer(1, 3 * mm),
         ]
+        duration = scan.get("duration_seconds")
+        if duration is not None:
+            output.append(Paragraph(f"Scan duration: {_safe(f'{duration:.3f} seconds')}", styles["mono"]))
+        output.append(Spacer(1, 3 * mm))
+        return output
 
     def _build_baseline_section(
         self,
         styles: dict,
         baseline_info: dict | None,
         targets: list[str],
+        scan: dict,
     ) -> list:
         story = [Paragraph("BASELINE INFORMATION", styles["section_heading"])]
 
-        if not baseline_info:
+        same_baseline = bool(
+            baseline_info
+            and baseline_info.get("created_at") == scan.get("baseline_created_at")
+        )
+        if not baseline_info and not scan.get("baseline_created_at"):
             story.append(Paragraph("No trusted baseline on record.", styles["body"]))
         else:
             rows = [
-                ("Created At", _fmt_ts(baseline_info.get("created_at"))),
-                ("Schema Version", str(baseline_info.get("schema_version", 1))),
-                ("Total Baselined Files", str(len(baseline_info.get("files", {})))),
+                ("Created At", _fmt_ts(scan.get("baseline_created_at") or (baseline_info or {}).get("created_at"))),
+                ("Schema Version", str(scan.get("baseline_schema_version", 1))),
+                ("Total Baselined Files", str(scan.get("baseline_file_count", len((baseline_info or {}).get("files", {}))))),
                 ("Monitored Targets", str(len(targets))),
             ]
             for lbl, val in rows:
                 story.append(
                     Paragraph(
-                        f'<b><font color="#91A2BD">{lbl}:</font></b>  {val}',
+                        f'<b><font color="#{self._hex(HW_TEXT_SECONDARY)}">{_safe(lbl)}:</font></b>  {_safe(val)}',
                         styles["body"],
                     )
                 )
+            if baseline_info and not same_baseline:
+                story.append(Paragraph("Baseline file details are unavailable because the current baseline differs from the one used for this scan.", styles["mono"]))
 
         story.append(Spacer(1, 3 * mm))
         return story
 
     def _build_targets_section(
-        self, styles: dict, targets: list[str], page_w: float, margin: float
+        self, styles: dict, targets: list[str], page_w: float, margin: float,
+        scan_snapshot_available: bool,
     ) -> list:
         story = [Paragraph("MONITORED TARGETS", styles["section_heading"])]
+        if not scan_snapshot_available:
+            story.append(Paragraph("Scan-time target snapshot unavailable; listing current configuration.", styles["mono"]))
         if not targets:
             story.append(Paragraph("No targets configured.", styles["body"]))
         else:
             for t in targets:
-                story.append(Paragraph(t, styles["mono"]))
+                story.append(Paragraph(_safe(t), styles["mono"]))
         story.append(Spacer(1, 3 * mm))
         return story
 
@@ -558,107 +583,41 @@ class ReportService:
             return story
 
         usable_w = page_w - 2 * margin
-        # Column widths: Status | Path | Baseline Hash | Current Hash | Size
-        col_widths = [22 * mm, usable_w * 0.38, usable_w * 0.19, usable_w * 0.19, 18 * mm]
-
-        header = [
-            Paragraph("Status", styles["table_header"]),
-            Paragraph("File Path", styles["table_header"]),
-            Paragraph("Baseline SHA-256", styles["table_header"]),
-            Paragraph("Current SHA-256", styles["table_header"]),
-            Paragraph("Size", styles["table_header"]),
+        col_widths = [18 * mm, usable_w * 0.40, usable_w * 0.20, usable_w * 0.20, 15 * mm]
+        headers = ["Status", "File path", "Baseline SHA-256", "Current SHA-256", "Size"]
+        groups = [
+            ("MODIFIED FILES", "MODIFIED"),
+            ("DELETED FILES", "DELETED"),
+            ("NEW FILES", "NEW"),
+            ("FILES THAT COULD NOT BE SCANNED", "ERROR"),
+            ("UNCHANGED FILES", "UNCHANGED"),
         ]
-        table_data = [header]
-        row_colors = []  # (row_index, bg_color)
 
-        for idx, r in enumerate(results):
-            row_idx = idx + 1  # +1 for header
-            status = r.get("status", "—")
-            sc = _status_color(status)
+        for title, status_filter in groups:
+            group = [r for r in results if str(r.get("status", "")).upper() == status_filter]
+            if not group:
+                continue
+            story.append(Paragraph(f"{title} ({len(group)})", styles["section_heading"]))
+            table_data = [[Paragraph(_safe(label), styles["table_header"]) for label in headers]]
+            row_colors = []
+            for idx, result in enumerate(group):
+                row_index = idx + 1
+                shade = HW_PANEL if idx % 2 == 0 else HW_ELEVATED
+                row_colors.append(("BACKGROUND", (0, row_index), (-1, row_index), shade))
+                status = str(result.get("status", "—")).upper()
+                path = _safe(result.get("path", "—"))
+                if result.get("error"):
+                    path += f'<br/><font color="#{self._hex(HW_WARNING)}">Error: {_safe(result["error"])}</font>'
+                table_data.append([
+                    Paragraph(f'<font color="#{self._hex(_status_color(status))}">{_safe(status)}</font>', styles["table_cell"]),
+                    Paragraph(path, styles["table_cell_mono"]),
+                    Paragraph(_safe(_short_hash(result.get("baseline_sha256"))), styles["table_cell_mono"]),
+                    Paragraph(_safe(_short_hash(result.get("current_sha256"))), styles["table_cell_mono"]),
+                    Paragraph(_safe(_fmt_size(result.get("size"))), styles["table_cell"]),
+                ])
 
-            # Alternate row background
-            bg = HW_PANEL if idx % 2 == 0 else HW_ELEVATED
-            row_colors.append(("BACKGROUND", (0, row_idx), (-1, row_idx), bg))
-
-            status_cell = Paragraph(
-                f'<font color="#{self._hex(sc)}">{status}</font>',
-                styles["table_cell"],
-            )
-            path_cell = Paragraph(
-                _truncate_path(r.get("path", "—"), 60),
-                styles["table_cell_mono"],
-            )
-            baseline_hash = Paragraph(
-                _short_hash(r.get("baseline_sha256")),
-                styles["table_cell_mono"],
-            )
-            current_hash = Paragraph(
-                _short_hash(r.get("current_sha256")),
-                styles["table_cell_mono"],
-            )
-            size_cell = Paragraph(
-                _fmt_size(r.get("size")),
-                styles["table_cell"],
-            )
-            table_data.append([status_cell, path_cell, baseline_hash, current_hash, size_cell])
-
-        tbl = Table(table_data, colWidths=col_widths, repeatRows=1)
-        style_cmds = [
-            ("BACKGROUND", (0, 0), (-1, 0), HW_BG),
-            ("BOX", (0, 0), (-1, -1), 0.5, HW_BORDER),
-            ("INNERGRID", (0, 0), (-1, -1), 0.3, HW_BORDER),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LEFTPADDING", (0, 0), (-1, -1), 4),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ] + row_colors
-
-        tbl.setStyle(TableStyle(style_cmds))
-        story.append(tbl)
-        story.append(Spacer(1, 3 * mm))
-        return story
-
-    def _build_events_section(
-        self, styles: dict, events: list[dict], page_w: float, margin: float
-    ) -> list:
-        story = [Paragraph("RECENT SECURITY EVENTS (last 20)", styles["section_heading"])]
-
-        if not events:
-            story.append(Paragraph("No security events recorded.", styles["body"]))
-            story.append(Spacer(1, 3 * mm))
-            return story
-
-        usable_w = page_w - 2 * margin
-        col_widths = [22 * mm, 18 * mm, usable_w * 0.46, usable_w * 0.22]
-        header = [
-            Paragraph("Type", styles["table_header"]),
-            Paragraph("Severity", styles["table_header"]),
-            Paragraph("File Path", styles["table_header"]),
-            Paragraph("Timestamp", styles["table_header"]),
-        ]
-        table_data = [header]
-
-        for idx, ev in enumerate(events[:20]):
-            row_idx = idx + 1
-            ev_type = ev.get("event_type", "—")
-            severity = ev.get("severity", "—")
-            path = ev.get("path", "—")
-            ts = _fmt_ts(ev.get("timestamp"))
-
-            sc = _status_color(ev_type)
-            bg = HW_PANEL if idx % 2 == 0 else HW_ELEVATED
-
-            table_data.append([
-                Paragraph(f'<font color="#{self._hex(sc)}">{ev_type}</font>', styles["table_cell"]),
-                Paragraph(severity, styles["table_cell"]),
-                Paragraph(_truncate_path(path, 65), styles["table_cell_mono"]),
-                Paragraph(ts, styles["table_cell_mono"]),
-            ])
-
-        tbl = Table(table_data, colWidths=col_widths, repeatRows=1)
-        tbl.setStyle(
-            TableStyle([
+            table = LongTable(table_data, colWidths=col_widths, repeatRows=1)
+            table.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), HW_BG),
                 ("BOX", (0, 0), (-1, -1), 0.5, HW_BORDER),
                 ("INNERGRID", (0, 0), (-1, -1), 0.3, HW_BORDER),
@@ -667,58 +626,102 @@ class ReportService:
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
                 ("LEFTPADDING", (0, 0), (-1, -1), 4),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+            ] + row_colors))
+            story.extend([table, Spacer(1, 2 * mm)])
+
+        other_results = [r for r in results if str(r.get("status", "")).upper() not in {s for _, s in groups}]
+        if other_results:
+            story.append(Paragraph(f"OTHER RESULTS ({len(other_results)})", styles["section_heading"]))
+            for result in other_results:
+                story.append(Paragraph(f'{_safe(result.get("status"))}: {_safe(result.get("path"))}', styles["mono"]))
+        story.append(Spacer(1, 3 * mm))
+        return story
+
+    def _build_events_section(
+        self, styles: dict, events: list[dict], page_w: float, margin: float
+    ) -> list:
+        story = [Paragraph("RELEVANT SECURITY EVENTS SINCE THIS SCAN", styles["section_heading"])]
+
+        if not events:
+            story.append(Paragraph("No matching security events were recorded after this scan timestamp.", styles["body"]))
+            story.append(Spacer(1, 3 * mm))
+            return story
+
+        usable_w = page_w - 2 * margin
+        col_widths = [20 * mm, 18 * mm, usable_w * 0.54, usable_w * 0.24]
+        header = [
+            Paragraph("Type", styles["table_header"]),
+            Paragraph("Severity", styles["table_header"]),
+            Paragraph("Event details", styles["table_header"]),
+            Paragraph("Timestamp", styles["table_header"]),
+        ]
+        table_data = [header]
+
+        row_colors = []
+        for idx, ev in enumerate(events):
+            row_idx = idx + 1
+            ev_type = ev.get("event_type", "—")
+            severity = ev.get("severity", "—")
+            path = ev.get("file_path")
+            details = _safe(ev.get("description", "No description recorded."))
+            if path:
+                details += f'<br/><font color="#{self._hex(HW_TEXT_SECONDARY)}">{_safe(path)}</font>'
+            if ev.get("event_id"):
+                details += f'<br/><font color="#{self._hex(HW_TEXT_SECONDARY)}">Event ID: {_safe(ev["event_id"])}</font>'
+            ts = _fmt_ts(ev.get("timestamp"))
+
+            row_colors.append(("BACKGROUND", (0, row_idx), (-1, row_idx), HW_PANEL if idx % 2 == 0 else HW_ELEVATED))
+            table_data.append([
+                Paragraph(f'<font color="#{self._hex(_status_color(str(ev_type)))}">{_safe(ev_type)}</font>', styles["table_cell"]),
+                Paragraph(_safe(severity), styles["table_cell"]),
+                Paragraph(details, styles["table_cell_mono"]),
+                Paragraph(_safe(ts), styles["table_cell_mono"]),
             ])
-        )
+
+        tbl = LongTable(table_data, colWidths=col_widths, repeatRows=1)
+        tbl.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), HW_BG),
+                ("BOX", (0, 0), (-1, -1), 0.5, HW_BORDER),
+                ("INNERGRID", (0, 0), (-1, -1), 0.3, HW_BORDER),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+            ] + row_colors))
         story.append(tbl)
         story.append(Spacer(1, 3 * mm))
         return story
 
-    def _build_recommendations(self, styles: dict, scan: dict) -> list:
-        story = [Paragraph("SECURITY RECOMMENDATIONS", styles["section_heading"])]
+    def _build_conclusion(self, styles: dict, scan: dict) -> list:
+        """State only what the recorded scan establishes, with scope limitations."""
+        status = str(scan.get("overall_status", "UNVERIFIED")).upper()
+        changed = sum(int(scan.get(key, 0) or 0) for key in ("modified", "deleted", "new"))
+        if status in {"SECURE", "CLEAN"}:
+            conclusion = (
+                "No differences were observed among the files scanned at the recorded time. "
+                "This result applies only to the selected paths that HASHWATCH could read; "
+                "it does not establish system-wide security."
+            )
+        elif status == "ALERT" or changed:
+            conclusion = (
+                f"The scan recorded {scan.get('modified', 0)} modified, {scan.get('deleted', 0)} deleted, "
+                f"and {scan.get('new', 0)} new file(s). Review the corresponding result sections "
+                "and determine whether each change was authorized."
+            )
+        elif status == "WARNING" or int(scan.get("errors", 0) or 0) > 0:
+            conclusion = (
+                f"The scan could not verify {scan.get('errors', 0)} file or target entry/entries. "
+                "The result is incomplete until those access errors are reviewed."
+            )
+        else:
+            conclusion = "No integrity conclusion is available because this scan was not compared against a trusted baseline."
 
-        recs = []
-        if scan.get("modified", 0) > 0:
-            recs.append(
-                "One or more files have been MODIFIED since the trusted baseline was established. "
-                "Review each modified file immediately. If the changes are authorised, create a new "
-                "baseline to reflect the approved state."
-            )
-        if scan.get("deleted", 0) > 0:
-            recs.append(
-                "One or more baselined files are MISSING. Confirm whether the deletion was intentional. "
-                "If not, treat this as a potential security incident and investigate the file system."
-            )
-        if scan.get("new", 0) > 0:
-            recs.append(
-                "New files were detected that are not part of the trusted baseline. "
-                "Verify that these additions are authorised before updating the baseline."
-            )
-        if scan.get("errors", 0) > 0:
-            recs.append(
-                "Some files could not be scanned due to permission errors or access issues. "
-                "Ensure HASHWATCH has read access to all monitored paths."
-            )
-        if not recs:
-            recs.append(
-                "All monitored files match their trusted baseline hashes. No anomalies detected. "
-                "Continue monitoring regularly and update the baseline only after authorised changes."
-            )
-
-        for rec in recs:
-            story.append(Paragraph(f"• {rec}", styles["body"]))
-
-        story.append(Spacer(1, 4 * mm))
-        story.append(_hr())
-        return story
-
-    def _build_footer(self, styles: dict) -> list:
-        generated_at = _fmt_ts(datetime.now(timezone.utc).isoformat())
         return [
-            Paragraph(
-                f"Generated by HASHWATCH File Integrity Monitoring System  •  {generated_at}  •  "
-                "This report is for authorised security review only. Do not distribute.",
-                styles["footer"],
-            ),
+            Paragraph("CONCLUSION", styles["section_heading"]),
+            Paragraph(_safe(conclusion), styles["body"]),
+            Spacer(1, 3 * mm),
+            _hr(),
         ]
 
     # ------------------------------------------------------------------

@@ -6,29 +6,29 @@ export default {
       colors: {
         hw: {
           // ── Tactical Modern Brand Palette ─────────────────────────
-          // Primary surfaces (Deep Forest)
-          bg:            '#080B12',
-          'bg-secondary':'#0D121C',
-          card:          '#111927',
-          'card-elevated':'#172235',
+          // Deep Forest surfaces with restrained green-gray elevation.
+          bg:            '#142B2B',
+          'bg-secondary':'#102323',
+          card:          '#1A3333',
+          'card-elevated':'#203D3D',
 
           // Brand accent (Amber)
-          accent:        '#73E0FF',
-          'accent-hover':'#A0EBFF',
+          accent:        '#FFB547',
+          'accent-hover':'#FFB547',
 
           // Text / Mist family
-          text:          '#F0F5FF',
-          'text-secondary':'#A5B3C9',
-          'text-muted':  '#77869E',
+          text:          '#E8F1E8',
+          'text-secondary':'#ADBDAD',
+          'text-muted':  '#83968B',
 
           // Semantic status colours (restrained palette — no neon)
-          success: '#65E6A5',
-          warning: '#F5B95C',
-          danger:  '#FF647C',
+          success: '#A9BBAA',
+          warning: '#FFB547',
+          danger:  '#D5DDD5',
 
           // Borders
-          border:       '#202B3C',
-          'border-strong':'#34445D',
+          border:       '#2E4A4A',
+          'border-strong':'#3B5B58',
         },
       },
       fontFamily: {

@@ -25,7 +25,7 @@ export function Sidebar({ activePage, onNavigate, collapsed, onToggleCollapse, o
       className="hidden md:flex flex-col shrink-0 bg-hw-bg-secondary border-r border-hw-border h-screen sticky top-0 select-none overflow-hidden"
     >
       <div className={`h-[76px] px-5 flex items-center ${collapsed ? 'justify-center' : 'gap-3'} border-b border-hw-border shrink-0`}>
-        <div className="w-9 h-9 rounded-xl bg-hw-accent/10 border border-hw-accent/25 flex items-center justify-center shrink-0 shadow-[0_0_24px_rgba(115,224,255,.08)]">
+        <div className="w-9 h-9 rounded-xl bg-hw-accent/10 border border-hw-accent/25 flex items-center justify-center shrink-0 shadow-[0_0_24px_rgba(255,181,71,.08)]">
           <HashwatchLogo className="w-[19px] h-[19px]" />
         </div>
         {!collapsed && <div className="min-w-0">
@@ -40,8 +40,8 @@ export function Sidebar({ activePage, onNavigate, collapsed, onToggleCollapse, o
           const active = activePage === id;
           return <button key={id} type="button" onClick={() => onNavigate(id)} title={collapsed ? label : undefined}
             aria-current={active ? 'page' : undefined}
-            className={`group relative w-full flex items-center gap-3 px-3 py-[11px] rounded-lg text-[13px] font-medium transition-all ${collapsed ? 'justify-center' : ''} ${active ? 'bg-[#182738] text-hw-text' : 'text-hw-text-secondary hover:text-hw-text hover:bg-white/[.035]'}`}>
-            {active && <motion.span layoutId="sidebar-active-indicator" className="absolute left-0 top-2 bottom-2 w-[2px] rounded-r bg-hw-accent shadow-[0_0_10px_rgba(115,224,255,.45)]" />}
+            className={`group relative w-full flex items-center gap-3 px-3 py-[11px] rounded-lg text-[13px] font-medium transition-all ${collapsed ? 'justify-center' : ''} ${active ? 'bg-[#203D3D] text-hw-text' : 'text-hw-text-secondary hover:text-hw-text hover:bg-white/[.035]'}`}>
+            {active && <motion.span layoutId="sidebar-active-indicator" className="absolute left-0 top-2 bottom-2 w-[2px] rounded-r bg-hw-accent shadow-[0_0_10px_rgba(255,181,71,.35)]" />}
             <Icon className={`w-[17px] h-[17px] shrink-0 ${active ? 'text-hw-accent' : 'text-hw-text-muted group-hover:text-hw-text-secondary'}`} strokeWidth={1.8} />
             {!collapsed && <span className="truncate">{label}</span>}
           </button>;

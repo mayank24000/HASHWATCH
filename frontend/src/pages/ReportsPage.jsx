@@ -47,15 +47,17 @@ export function ReportsPage({ dashboard, baselineInfo }) {
   const [reports, setReports]           = useState([]);
   const [loadingList, setLoadingList]   = useState(true);
   const [generating, setGenerating]     = useState(false);
+  const [listError, setListError]       = useState('');
   const [alertMsg, setAlertMsg]         = useState(null);
 
   const fetchReports = useCallback(async () => {
     setLoadingList(true);
+    setListError('');
     try {
       const data = await listReports();
       setReports(data.reports || []);
-    } catch {
-      setReports([]);
+    } catch (err) {
+      setListError(err.message || 'Could not load generated reports.');
     } finally {
       setLoadingList(false);
     }
@@ -68,7 +70,7 @@ export function ReportsPage({ dashboard, baselineInfo }) {
     setGenerating(true);
     setAlertMsg(null);
     try {
-      const res = await generateReport();
+      const res = await generateReport(latestScan.scan_id);
       setAlertMsg({
         type: 'info',
         text: `Report generated: ${res.report.filename} (${formatFileSize(res.report.file_size_bytes)})`,
@@ -96,11 +98,28 @@ export function ReportsPage({ dashboard, baselineInfo }) {
     URL.revokeObjectURL(url);
   };
 
-  const handleDownloadPdf = (filename) => {
-    const a = document.createElement('a');
-    a.href = getReportDownloadUrl(filename);
-    a.download = filename;
-    a.click();
+  const handleDownloadPdf = async (filename) => {
+    setAlertMsg(null);
+    try {
+      const response = await fetch(getReportDownloadUrl(filename), { headers: { Accept: 'application/pdf' } });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(payload?.detail || `Download failed (${response.status}).`);
+      }
+      const blob = await response.blob();
+      if (blob.type && blob.type !== 'application/pdf') throw new Error('The server did not return a PDF file.');
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      setAlertMsg({ type: 'info', text: `Downloaded ${filename}.` });
+    } catch (err) {
+      setAlertMsg({ type: 'error', text: err.message || 'PDF download failed.' });
+    }
   };
 
   return (
@@ -166,13 +185,14 @@ export function ReportsPage({ dashboard, baselineInfo }) {
             <StatusBadge status={latestScan.overall_status} />
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs tabular-nums">
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 text-xs tabular-nums">
             {[
-              { label: 'Total',     value: latestScan.total_files, color: 'text-hw-text' },
+              { label: 'Scanned',   value: latestScan.files_scanned ?? Math.max(0, latestScan.total_files - (latestScan.deleted || 0)), color: 'text-hw-text' },
               { label: 'Unchanged', value: latestScan.unchanged,   color: 'text-hw-success' },
               { label: 'Modified',  value: latestScan.modified,    color: 'text-hw-warning' },
               { label: 'Deleted',   value: latestScan.deleted,     color: 'text-hw-danger' },
               { label: 'New',       value: latestScan.new,         color: 'text-hw-accent' },
+              { label: 'Errors',    value: latestScan.errors ?? 0, color: 'text-hw-danger' },
             ].map(({ label, value, color }) => (
               <div key={label} className="bg-hw-bg border border-hw-border rounded-lg p-3">
                 <span className="text-hw-text-muted">{label}</span>
@@ -202,6 +222,11 @@ export function ReportsPage({ dashboard, baselineInfo }) {
           <div className="flex items-center justify-center py-10 text-hw-text-muted text-xs gap-2">
             <Loader2 className="w-4 h-4 animate-spin" />
             Loading reports...
+          </div>
+        ) : listError ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-hw-danger/25 bg-hw-danger/[.06] px-4 py-4" role="alert">
+            <div><p className="text-xs font-medium text-hw-danger">Reports unavailable</p><p className="text-xs text-hw-text-secondary mt-1">{listError}</p></div>
+            <button type="button" onClick={fetchReports} className="px-3 py-2 rounded-md border border-hw-border bg-hw-bg text-xs text-hw-text-secondary hover:text-hw-text">Retry</button>
           </div>
         ) : reports.length === 0 ? (
           <EmptyState

@@ -138,6 +138,27 @@ def test_scan_without_baseline_raises(tmp_path: Path) -> None:
         service.run_scan()
 
 
+def test_scan_history_keeps_every_completed_scan(tmp_path: Path) -> None:
+    """Persist scans beyond the former 50-record limit with timing and snapshots."""
+    monitored = tmp_path / "history_target"
+    monitored.mkdir()
+    (monitored / "state.txt").write_text("stable", encoding="utf-8")
+    service = _make_service(tmp_path)
+    service.select_paths([str(monitored)])
+    service.create_baseline()
+
+    completed = [service.run_scan() for _ in range(51)]
+    history = service.get_scan_history()
+
+    assert len(history) == 51
+    assert history[0]["scan_id"] == completed[-1]["scan_id"]
+    assert len({scan["scan_id"] for scan in history}) == 51
+    assert all(scan["duration_seconds"] >= 0 for scan in history)
+    assert all(scan["files_scanned"] == 1 for scan in history)
+    assert history[0]["targets"] == [str(monitored.resolve())]
+    assert JsonStore(data_dir=tmp_path / "hashwatch_data").get_scan_history() == history
+
+
 def test_api_endpoints_integration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify Phase 2 FastAPI endpoints end-to-end with an isolated JsonStore."""
     service = _make_service(tmp_path)
