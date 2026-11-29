@@ -1,0 +1,11 @@
+# Core GUI framework
+customtkinter>=5.2.0
+
+# Optional real-time filesystem event monitoring
+watchdog>=3.0.0
+
+# PDF Report generation
+reportlab>=4.0.0
+
+# Testing framework
+pytest>=7.4.0
