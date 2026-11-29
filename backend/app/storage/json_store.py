@@ -14,7 +14,6 @@ from app.core.config import DATA_DIR
 
 logger = logging.getLogger(__name__)
 
-MAX_HISTORY_ENTRIES: int = 50
 MAX_SECURITY_EVENTS: int = 200
 
 
@@ -88,7 +87,7 @@ class JsonStore:
             if not isinstance(history, list):
                 history = []
             history.insert(0, scan_summary)
-            self._write_json(self.history_file, history[:MAX_HISTORY_ENTRIES])
+            self._write_json(self.history_file, history)
 
     # --- Security Events ---
     def get_events(self) -> list[dict[str, Any]]:

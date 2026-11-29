@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import time
+import uuid
 
 from fastapi.testclient import TestClient
 import pytest
@@ -12,6 +13,7 @@ from app.main import app
 from app.services.fim_service import FimService
 from app.services.monitor_service import MonitorService
 from app.storage.json_store import JsonStore
+from app.core.scanner import validate_user_path
 
 
 def _wait_for_event(
@@ -107,6 +109,13 @@ def test_realtime_monitoring_lifecycle_and_events(
     res_high = client.get("/api/events?severity=HIGH")
     assert res_high.status_code == 200
     assert all(e["severity"] == "HIGH" for e in res_high.json()["events"])
+    res_modified = client.get("/api/events?event_type=MODIFIED")
+    assert res_modified.status_code == 200
+    assert all(e["event_type"] == "MODIFIED" for e in res_modified.json()["events"])
+    persisted_events = JsonStore(data_dir=data_dir).get_events()
+    assert {event["event_id"] for event in persisted_events} == {
+        event["event_id"] for event in events
+    }
 
     # 5. Baseline must remain untouched by real-time events
     assert store.get_baseline() == baseline_before
@@ -116,3 +125,69 @@ def test_realtime_monitoring_lifecycle_and_events(
     assert res_scan.status_code == 200
     assert res_scan.json()["modified"] == 1
     assert res_scan.json()["overall_status"] == "ALERT"
+
+
+def test_monitor_scopes_events_to_selected_targets_and_uses_unique_ids(tmp_path: Path) -> None:
+    """A directory watch must not report activity outside the selected tree."""
+    selected = tmp_path / "selected"
+    outside = tmp_path / "outside"
+    selected.mkdir()
+    outside.mkdir()
+    store = JsonStore(data_dir=tmp_path / "state")
+    store.save_targets([str(selected)])
+    monitor = MonitorService(store=store)
+
+    status = monitor.start()
+    assert status["active"] is True
+    assert status["watched_targets"] == [str(selected.resolve())]
+    try:
+        (selected / "visible.txt").write_text("selected", encoding="utf-8")
+        (outside / "ignored.txt").write_text("outside", encoding="utf-8")
+        events = _wait_for_event(monitor, "CREATED")
+        assert any(event["file_path"].endswith("visible.txt") for event in events)
+        assert all("ignored.txt" not in str(event.get("file_path")) for event in monitor.get_events())
+    finally:
+        stopped = monitor.stop()
+        assert stopped["active"] is False
+
+    ids = [event["event_id"] for event in monitor.get_events()]
+    assert len(ids) == len(set(ids))
+    assert all(str(uuid.UUID(event_id)) == event_id for event_id in ids)
+
+
+def test_selected_symlink_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A user-selected symlink is not resolved and monitored implicitly."""
+    target = tmp_path / "real.txt"
+    target.write_text("content", encoding="utf-8")
+    link = tmp_path / "link.txt"
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        # Keep the path validation assertion meaningful on Windows hosts where
+        # symlink creation is disabled for the current user.
+        original_is_symlink = Path.is_symlink
+        monkeypatch.setattr(
+            Path,
+            "is_symlink",
+            lambda path: path == link or original_is_symlink(path),
+        )
+
+    with pytest.raises(ValueError, match="Symbolic links are not followed"):
+        validate_user_path(str(link))
+
+
+def test_unavailable_targets_return_error_event(tmp_path: Path) -> None:
+    """Unavailable selected targets are reported and never yield a fake active watcher."""
+    store = JsonStore(data_dir=tmp_path / "state")
+    missing = tmp_path / "missing"
+    store.save_targets([str(missing)])
+    monitor = MonitorService(store=store)
+
+    with pytest.raises(ValueError, match="None of the selected target paths"):
+        monitor.start()
+
+    status = monitor.get_status()
+    assert status["active"] is False
+    errors = monitor.get_events(event_type="ERROR")
+    assert len(errors) == 1
+    assert errors[0]["file_path"] == str(missing)

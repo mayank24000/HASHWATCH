@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 import logging
 from pathlib import Path
+import time
 from typing import Any
 
 from app.core.comparator import compare_with_baseline
@@ -246,8 +247,13 @@ class FimService:
         if not targets:
             targets = baseline.get("targets", [])
 
+        started = time.perf_counter()
         current_files, scan_errors = collect_monitored_files(targets)
         summary = compare_with_baseline(baseline, current_files, scan_errors)
+        summary["duration_seconds"] = round(time.perf_counter() - started, 6)
+        summary["targets"] = list(targets)
+        summary["baseline_file_count"] = len(baseline.get("files", {}))
+        summary["baseline_targets"] = list(baseline.get("targets", []))
         self.store.append_scan_result(summary)
         return summary
 

@@ -6,34 +6,29 @@ import { EmptyState } from '../components/common/EmptyState';
 import { formatTimestamp } from '../utils/formatters';
 
 const EVENT_TYPES = [
-  'ALL',
-  'CREATED',
-  'MODIFIED',
-  'DELETED',
-  'MOVED',
-  'MONITOR_STARTED',
-  'MONITOR_STOPPED',
-  'ERROR',
+  'ALL', 'CREATED', 'MODIFIED', 'DELETED', 'MOVED', 'MONITOR_STARTED', 'MONITOR_STOPPED', 'ERROR',
 ];
-
 const SEVERITIES = ['ALL', 'HIGH', 'MEDIUM', 'INFO'];
 
 export function SecurityEventsPage({
   monitorStatus,
   securityEvents,
+  loading = false,
+  error = '',
+  onRefresh,
   busyAction,
   online,
   hasTargets,
   onStartMonitoring,
   onStopMonitoring,
 }) {
-  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter]         = useState('ALL');
   const [severityFilter, setSeverityFilter] = useState('ALL');
 
   const filteredEvents = useMemo(() => {
     return (securityEvents || []).filter((evt) => {
       const matchType = typeFilter === 'ALL' || evt.event_type === typeFilter;
-      const matchSev = severityFilter === 'ALL' || evt.severity === severityFilter;
+      const matchSev  = severityFilter === 'ALL' || evt.severity === severityFilter;
       return matchType && matchSev;
     });
   }, [securityEvents, typeFilter, severityFilter]);
@@ -41,8 +36,8 @@ export function SecurityEventsPage({
   const isActive = Boolean(monitorStatus?.active);
 
   return (
-    <div className="space-y-6">
-      {/* Real-Time Watchdog Control Panel */}
+    <div className="space-y-5">
+      {/* ── Watchdog control panel ──────────────────────────────── */}
       <motion.section
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
@@ -50,15 +45,11 @@ export function SecurityEventsPage({
       >
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <Radio
-                className={`w-4 h-4 ${
-                  isActive ? 'text-hw-success animate-pulse' : 'text-hw-text-muted'
-                }`}
+                className={`w-4 h-4 ${isActive ? 'text-hw-success animate-pulse' : 'text-hw-text-muted'}`}
               />
-              <h2 className="text-lg font-semibold text-hw-text">
-                Real-Time Filesystem Monitoring
-              </h2>
+              <h2 className="text-lg font-semibold text-hw-text">Real-Time Filesystem Monitoring</h2>
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-medium border ${
                   isActive
@@ -75,18 +66,19 @@ export function SecurityEventsPage({
               </span>
             </div>
             <p className="text-xs text-hw-text-secondary">
-              Watches selected targets via Python <code className="font-mono">watchdog</code>.
+              Watches selected targets via Python{' '}
+              <code className="font-mono">watchdog</code>.
               Real-time events are logged below and never auto-update the trusted baseline.
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 shrink-0">
             {!isActive ? (
               <button
                 type="button"
                 onClick={onStartMonitoring}
                 disabled={busyAction !== '' || !online || !hasTargets}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-hw-success text-hw-bg hover:bg-hw-success/90 transition-colors disabled:opacity-40"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-hw-success text-hw-bg hover:opacity-90 transition-opacity disabled:opacity-40"
               >
                 <Play className="w-3.5 h-3.5" />
                 {busyAction === 'monitor' ? 'Starting...' : 'Start Monitoring'}
@@ -96,7 +88,7 @@ export function SecurityEventsPage({
                 type="button"
                 onClick={onStopMonitoring}
                 disabled={busyAction !== ''}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-hw-danger text-hw-bg hover:bg-hw-danger/90 transition-colors disabled:opacity-40"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-hw-danger text-hw-bg hover:opacity-90 transition-opacity disabled:opacity-40"
               >
                 <Square className="w-3.5 h-3.5" />
                 {busyAction === 'monitor' ? 'Stopping...' : 'Stop Monitoring'}
@@ -105,23 +97,22 @@ export function SecurityEventsPage({
           </div>
         </div>
 
-        <div className="bg-hw-bg-secondary border border-hw-border rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-hw-text-secondary">
-          <div className="flex items-center gap-2">
-            <Info className="w-3.5 h-3.5 text-hw-accent shrink-0" />
-            <span>
-              {isActive
-                ? `Watching ${monitorStatus?.watched_targets?.length || 0} target(s) since ${formatTimestamp(
-                    monitorStatus?.started_at
-                  )} (auto-polling every 3s).`
-                : hasTargets
-                ? 'Select Start Monitoring to stream real-time file creations, edits, renames, and deletions.'
-                : 'Add at least one file or folder in File Monitoring before starting real-time monitoring.'}
-            </span>
-          </div>
+        {/* Status info row */}
+        <div className="bg-hw-bg border border-hw-border rounded-lg px-4 py-3 flex flex-wrap items-center gap-3 text-xs text-hw-text-secondary">
+          <Info className="w-3.5 h-3.5 text-hw-accent shrink-0" />
+          <span>
+            {isActive
+              ? `Watching ${monitorStatus?.watched_targets?.length || 0} target(s) since ${formatTimestamp(
+                  monitorStatus?.started_at
+                )} — polling every 3s.`
+              : hasTargets
+              ? 'Click Start Monitoring to stream real-time file creations, edits, renames, and deletions.'
+              : 'Add at least one file or folder in File Monitoring before starting real-time monitoring.'}
+          </span>
         </div>
       </motion.section>
 
-      {/* Security Event Feed */}
+      {/* ── Security event feed ─────────────────────────────────── */}
       <motion.section
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
@@ -141,12 +132,10 @@ export function SecurityEventsPage({
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
               aria-label="Filter by event type"
-              className="bg-hw-bg-secondary border border-hw-border rounded-lg px-3 py-1.5 text-xs text-hw-text focus:outline-none focus:border-hw-accent"
+              className="bg-hw-bg border border-hw-border rounded-lg px-3 py-1.5 text-xs text-hw-text focus:outline-none focus:border-hw-accent"
             >
               {EVENT_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  Type: {t}
-                </option>
+                <option key={t} value={t}>Type: {t}</option>
               ))}
             </select>
 
@@ -154,29 +143,36 @@ export function SecurityEventsPage({
               value={severityFilter}
               onChange={(e) => setSeverityFilter(e.target.value)}
               aria-label="Filter by severity"
-              className="bg-hw-bg-secondary border border-hw-border rounded-lg px-3 py-1.5 text-xs text-hw-text focus:outline-none focus:border-hw-accent"
+              className="bg-hw-bg border border-hw-border rounded-lg px-3 py-1.5 text-xs text-hw-text focus:outline-none focus:border-hw-accent"
             >
               {SEVERITIES.map((s) => (
-                <option key={s} value={s}>
-                  Severity: {s}
-                </option>
+                <option key={s} value={s}>Severity: {s}</option>
               ))}
             </select>
           </div>
         </div>
 
-        {filteredEvents.length === 0 ? (
+        {loading ? (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-2 py-1" aria-label="Loading security events">
+            {[0, 1, 2].map((row) => <div key={row} className="h-[58px] rounded-lg border border-hw-border bg-hw-bg/60 animate-pulse" />)}
+          </motion.div>
+        ) : error ? (
+          <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} role="alert" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-hw-danger/25 bg-hw-danger/[.06] px-4 py-4">
+            <div><p className="text-xs font-medium text-hw-danger">Security event feed unavailable</p><p className="text-xs text-hw-text-secondary mt-1">{error}</p></div>
+            <button type="button" onClick={onRefresh} className="shrink-0 px-3 py-2 rounded-md border border-hw-border bg-hw-bg text-xs text-hw-text-secondary hover:text-hw-text">Retry</button>
+          </motion.div>
+        ) : filteredEvents.length === 0 ? (
           <EmptyState
             icon={ShieldAlert}
             title="No Security Events Recorded"
             description="Start real-time monitoring and modify, create, rename, or delete a file in a monitored folder to observe live events."
           />
         ) : (
-          <div className="divide-y divide-hw-border/60 border border-hw-border rounded-lg overflow-hidden">
+          <div className="divide-y divide-hw-border/50 border border-hw-border rounded-lg overflow-hidden">
             {filteredEvents.map((evt) => (
               <div
                 key={evt.event_id}
-                className="px-4 py-3.5 bg-hw-bg-secondary/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-hw-card-elevated/40 transition-colors"
+                className="px-4 py-3.5 bg-hw-bg/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-hw-card-elevated/40 transition-colors"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">

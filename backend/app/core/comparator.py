@@ -156,10 +156,11 @@ def compare_with_baseline(
         overall_status = "UNVERIFIED"
 
     return {
-        "scan_id": str(uuid.uuid4())[:8],
+        "scan_id": str(uuid.uuid4()),
         "scanned_at": datetime.now(timezone.utc).isoformat(),
         "baseline_created_at": baseline.get("created_at", ""),
         "total_files": len(results),
+        "files_scanned": len(current_files),
         "unchanged": unchanged_count,
         "modified": modified_count,
         "deleted": deleted_count,

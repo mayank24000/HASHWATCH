@@ -2,6 +2,7 @@ export const BRAND = {
   name: 'HASHWATCH',
   fullName: 'File Integrity Monitoring System',
   tagline: 'Every File. Every Change. Every Time.',
+  descriptor: 'Integrity, continuously verified',
   version: '0.1.0',
 };
 

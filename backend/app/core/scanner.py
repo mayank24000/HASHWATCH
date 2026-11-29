@@ -19,6 +19,12 @@ def normalize_path_key(path: Path) -> str:
     return os.path.normcase(str(path.resolve()))
 
 
+def contains_symlink(path: Path) -> bool:
+    """Return True when the path or any existing parent component is a symlink."""
+    absolute = path.absolute()
+    return any(part.is_symlink() for part in (*reversed(absolute.parents), absolute))
+
+
 def validate_user_path(raw_path: str) -> Path:
     """Validate and resolve a user-supplied path string.
 
@@ -28,14 +34,13 @@ def validate_user_path(raw_path: str) -> Path:
     if not cleaned or "\x00" in cleaned:
         raise ValueError("Invalid path provided.")
 
-    candidate = Path(cleaned)
+    candidate = Path(cleaned).expanduser()
+    if contains_symlink(candidate):
+        raise ValueError(f"Symbolic links are not followed by default: {cleaned}")
     resolved = candidate.resolve()
 
     if not resolved.exists():
         raise FileNotFoundError(f"Path does not exist: {cleaned}")
-    if resolved.is_symlink():
-        raise ValueError(f"Symbolic links are not followed by default: {cleaned}")
-
     return resolved
 
 

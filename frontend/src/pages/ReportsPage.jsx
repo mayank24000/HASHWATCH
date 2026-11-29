@@ -15,10 +15,6 @@ import { EmptyState } from '../components/common/EmptyState';
 import { formatTimestamp } from '../utils/formatters';
 import { generateReport, listReports, getReportDownloadUrl } from '../services/api';
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 function formatFileSize(bytes) {
   if (!bytes && bytes !== 0) return '—';
   if (bytes < 1024) return `${bytes} B`;
@@ -28,9 +24,8 @@ function formatFileSize(bytes) {
 
 function Alert({ type = 'info', children }) {
   const cfg = {
-    info:    { bg: 'bg-hw-accent/10 border-hw-accent/30',   text: 'text-hw-accent',   Icon: CheckCircle },
-    warn:    { bg: 'bg-hw-warning/10 border-hw-warning/30', text: 'text-hw-warning',  Icon: AlertTriangle },
-    error:   { bg: 'bg-hw-danger/10 border-hw-danger/30',   text: 'text-hw-danger',   Icon: AlertTriangle },
+    info:  { bg: 'bg-hw-accent/10 border-hw-accent/30',   text: 'text-hw-accent',   Icon: CheckCircle },
+    error: { bg: 'bg-hw-danger/10 border-hw-danger/30',   text: 'text-hw-danger',   Icon: AlertTriangle },
   };
   const { bg, text, Icon } = cfg[type] || cfg.info;
   return (
@@ -46,21 +41,14 @@ function Alert({ type = 'info', children }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
-
 export function ReportsPage({ dashboard, baselineInfo }) {
   const latestScan = dashboard?.latest_scan;
 
-  // ---- state ---------------------------------------------------------------
   const [reports, setReports]           = useState([]);
   const [loadingList, setLoadingList]   = useState(true);
   const [generating, setGenerating]     = useState(false);
-  const [alertMsg, setAlertMsg]         = useState(null); // { type, text }
-  const [lastGenerated, setLastGenerated] = useState(null);
+  const [alertMsg, setAlertMsg]         = useState(null);
 
-  // ---- fetch existing reports ---------------------------------------------
   const fetchReports = useCallback(async () => {
     setLoadingList(true);
     try {
@@ -75,19 +63,17 @@ export function ReportsPage({ dashboard, baselineInfo }) {
 
   useEffect(() => { fetchReports(); }, [fetchReports]);
 
-  // ---- generate PDF -------------------------------------------------------
   const handleGenerate = async () => {
     if (!latestScan) return;
     setGenerating(true);
     setAlertMsg(null);
     try {
       const res = await generateReport();
-      setLastGenerated(res.report);
       setAlertMsg({
         type: 'info',
         text: `Report generated: ${res.report.filename} (${formatFileSize(res.report.file_size_bytes)})`,
       });
-      await fetchReports(); // refresh list
+      await fetchReports();
     } catch (err) {
       setAlertMsg({ type: 'error', text: err.message || 'Report generation failed.' });
     } finally {
@@ -95,45 +81,33 @@ export function ReportsPage({ dashboard, baselineInfo }) {
     }
   };
 
-  // ---- JSON export --------------------------------------------------------
   const handleDownloadJson = () => {
     if (!latestScan) return;
     const payload = {
       generated_by: 'HASHWATCH File Integrity Monitoring System',
       exported_at: new Date().toISOString(),
-      baseline: {
-        created_at: baselineInfo?.created_at || null,
-        file_count: baselineInfo?.file_count || 0,
-      },
+      baseline: { created_at: baselineInfo?.created_at || null, file_count: baselineInfo?.file_count || 0 },
       scan_summary: latestScan,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement('a');
-    a.href     = url;
-    a.download = `hashwatch-scan-${latestScan.scan_id}.json`;
-    a.click();
+    a.href = url; a.download = `hashwatch-scan-${latestScan.scan_id}.json`; a.click();
     URL.revokeObjectURL(url);
   };
 
-  // ---- download PDF -------------------------------------------------------
   const handleDownloadPdf = (filename) => {
-    const url = getReportDownloadUrl(filename);
-    const a   = document.createElement('a');
-    a.href    = url;
+    const a = document.createElement('a');
+    a.href = getReportDownloadUrl(filename);
     a.download = filename;
     a.click();
   };
 
-  // --------------------------------------------------------------------------
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="space-y-6"
-    >
-      {/* ── Header ─────────────────────────────────────────────────── */}
-      <section className="bg-hw-card border border-hw-border rounded-xl p-6 shadow-panel space-y-5">
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
+
+      {/* ── Header & actions ──────────────────────────────────────── */}
+      <section className="bg-hw-card border border-hw-border rounded-xl p-6 shadow-panel space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-hw-text">Security Assessment Reports</h2>
@@ -141,32 +115,23 @@ export function ReportsPage({ dashboard, baselineInfo }) {
               Generate and download cryptographic integrity reports in PDF or JSON format.
             </p>
           </div>
-
-          {/* Action buttons */}
           <div className="flex flex-wrap gap-2 shrink-0">
-            {/* PDF generate */}
+            {/* PDF — Amber primary CTA */}
             <button
               type="button"
               onClick={handleGenerate}
               disabled={!latestScan || generating}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold
-                         bg-hw-accent/10 hover:bg-hw-accent/20 border border-hw-accent/40
-                         text-hw-accent transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-hw-accent text-hw-bg hover:bg-hw-accent-hover transition-colors disabled:opacity-40"
             >
-              {generating
-                ? <Loader2 className="w-4 h-4 animate-spin" />
-                : <FilePlus className="w-4 h-4" />}
-              {generating ? 'Generating…' : 'Generate PDF Report'}
+              {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <FilePlus className="w-4 h-4" />}
+              {generating ? 'Generating...' : 'Generate PDF Report'}
             </button>
-
-            {/* JSON export */}
+            {/* JSON — secondary */}
             <button
               type="button"
               onClick={handleDownloadJson}
               disabled={!latestScan}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold
-                         bg-hw-card-elevated hover:bg-hw-border border border-hw-border-strong
-                         text-hw-text transition-colors disabled:opacity-40"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-hw-card-elevated hover:bg-hw-border border border-hw-border-strong text-hw-text transition-colors disabled:opacity-40"
             >
               <Download className="w-4 h-4 text-hw-accent" />
               Export JSON
@@ -174,27 +139,19 @@ export function ReportsPage({ dashboard, baselineInfo }) {
           </div>
         </div>
 
-        {/* Alert banner */}
         <AnimatePresence mode="wait">
-          {alertMsg && (
-            <Alert key="alert" type={alertMsg.type}>
-              {alertMsg.text}
-            </Alert>
-          )}
+          {alertMsg && <Alert key="alert" type={alertMsg.type}>{alertMsg.text}</Alert>}
         </AnimatePresence>
 
-        {/* No scan warning */}
         {!latestScan && (
-          <div className="bg-hw-bg-secondary border border-hw-border rounded-lg px-4 py-3 flex items-start gap-2.5 text-xs text-hw-text-secondary">
+          <div className="bg-hw-bg border border-hw-border rounded-lg px-4 py-3 flex items-start gap-2.5 text-xs text-hw-text-secondary">
             <AlertTriangle className="w-4 h-4 text-hw-warning shrink-0 mt-0.5" />
-            <p>
-              Run an integrity scan first to enable PDF report generation. JSON export is also unavailable until a scan is complete.
-            </p>
+            <p>Run an integrity scan first to enable PDF report generation.</p>
           </div>
         )}
       </section>
 
-      {/* ── Latest Scan Preview ────────────────────────────────────── */}
+      {/* ── Latest scan preview ───────────────────────────────────── */}
       {latestScan && (
         <section className="bg-hw-card border border-hw-border rounded-xl p-6 shadow-panel space-y-4">
           <div className="flex items-center justify-between border-b border-hw-border pb-4">
@@ -217,7 +174,7 @@ export function ReportsPage({ dashboard, baselineInfo }) {
               { label: 'Deleted',   value: latestScan.deleted,     color: 'text-hw-danger' },
               { label: 'New',       value: latestScan.new,         color: 'text-hw-accent' },
             ].map(({ label, value, color }) => (
-              <div key={label} className="bg-hw-bg-secondary border border-hw-border rounded-lg p-3">
+              <div key={label} className="bg-hw-bg border border-hw-border rounded-lg p-3">
                 <span className="text-hw-text-muted">{label}</span>
                 <p className={`text-lg font-semibold mt-1 ${color}`}>{value}</p>
               </div>
@@ -226,7 +183,7 @@ export function ReportsPage({ dashboard, baselineInfo }) {
         </section>
       )}
 
-      {/* ── Generated Reports List ─────────────────────────────────── */}
+      {/* ── Generated reports list ────────────────────────────────── */}
       <section className="bg-hw-card border border-hw-border rounded-xl p-6 shadow-panel space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-hw-text">Generated PDF Reports</h3>
@@ -234,9 +191,7 @@ export function ReportsPage({ dashboard, baselineInfo }) {
             type="button"
             onClick={fetchReports}
             disabled={loadingList}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs
-                       bg-hw-card-elevated hover:bg-hw-border border border-hw-border
-                       text-hw-text-secondary transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-hw-bg hover:bg-hw-card-elevated border border-hw-border text-hw-text-secondary transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingList ? 'animate-spin' : ''}`} />
             Refresh
@@ -246,7 +201,7 @@ export function ReportsPage({ dashboard, baselineInfo }) {
         {loadingList ? (
           <div className="flex items-center justify-center py-10 text-hw-text-muted text-xs gap-2">
             <Loader2 className="w-4 h-4 animate-spin" />
-            Loading reports…
+            Loading reports...
           </div>
         ) : reports.length === 0 ? (
           <EmptyState
@@ -255,7 +210,7 @@ export function ReportsPage({ dashboard, baselineInfo }) {
             description="Click 'Generate PDF Report' above after running an integrity scan."
           />
         ) : (
-          <div className="divide-y divide-hw-border">
+          <div className="divide-y divide-hw-border/50">
             {reports.map((report, idx) => (
               <motion.div
                 key={report.filename}
@@ -267,9 +222,7 @@ export function ReportsPage({ dashboard, baselineInfo }) {
                 <div className="flex items-center gap-3 min-w-0">
                   <FileText className="w-4 h-4 text-hw-accent shrink-0" />
                   <div className="min-w-0">
-                    <p className="text-xs font-mono text-hw-text truncate">
-                      {report.filename}
-                    </p>
+                    <p className="text-xs font-mono text-hw-text truncate">{report.filename}</p>
                     <div className="flex items-center gap-3 mt-0.5 text-xs text-hw-text-muted">
                       <span className="flex items-center gap-1">
                         <Clock className="w-3 h-3" />
@@ -279,13 +232,10 @@ export function ReportsPage({ dashboard, baselineInfo }) {
                     </div>
                   </div>
                 </div>
-
                 <button
                   type="button"
                   onClick={() => handleDownloadPdf(report.filename)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium
-                             bg-hw-accent/10 hover:bg-hw-accent/20 border border-hw-accent/30
-                             text-hw-accent transition-colors shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-hw-accent/10 hover:bg-hw-accent/20 border border-hw-accent/30 text-hw-accent transition-colors shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download

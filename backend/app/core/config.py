@@ -14,8 +14,8 @@ REPORTS_DIR: Path = BACKEND_DIR / "reports"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
-# Network settings: bind to localhost only (Security Requirement)
-API_HOST: str = os.getenv("HASHWATCH_HOST", "127.0.0.1")
+# Network settings: always bind to loopback; monitoring state is local-only.
+API_HOST: str = "127.0.0.1"
 API_PORT: int = int(os.getenv("HASHWATCH_PORT", "8000"))
 
 # Allowed local frontend origins for CORS

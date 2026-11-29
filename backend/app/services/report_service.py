@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
@@ -17,12 +18,14 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
     HRFlowable,
+    LongTable,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
     Table,
     TableStyle,
 )
+from reportlab.pdfgen.canvas import Canvas
 
 from app.core.config import REPORTS_DIR
 from app.storage.json_store import JsonStore
@@ -30,19 +33,19 @@ from app.storage.json_store import JsonStore
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# HASHWATCH colour palette (matches the frontend design system)
+# HASHWATCH Tactical Modern palette
 # ---------------------------------------------------------------------------
-HW_BG = colors.HexColor("#080B12")
-HW_PANEL = colors.HexColor("#111927")
-HW_ELEVATED = colors.HexColor("#172235")
-HW_ACCENT = colors.HexColor("#73E0FF")
-HW_SECONDARY = colors.HexColor("#A18BFF")
-HW_SUCCESS = colors.HexColor("#65E6A5")
-HW_WARNING = colors.HexColor("#F5B95C")
-HW_DANGER = colors.HexColor("#FF647C")
-HW_TEXT = colors.HexColor("#F0F5FF")
-HW_TEXT_SECONDARY = colors.HexColor("#91A2BD")
-HW_BORDER = colors.HexColor("#1E2D40")
+HW_BG = colors.HexColor("#142B2B")
+HW_PANEL = colors.HexColor("#1A3333")
+HW_ELEVATED = colors.HexColor("#203D3D")
+HW_ACCENT = colors.HexColor("#FFB547")
+HW_SECONDARY = colors.HexColor("#ADBDAD")
+HW_SUCCESS = colors.HexColor("#88C99B")
+HW_WARNING = colors.HexColor("#FFB547")
+HW_DANGER = colors.HexColor("#E8796F")
+HW_TEXT = colors.HexColor("#E8F1E8")
+HW_TEXT_SECONDARY = colors.HexColor("#ADBDAD")
+HW_BORDER = colors.HexColor("#345151")
 
 # Status → colour mapping
 STATUS_COLORS: dict[str, Any] = {
@@ -104,6 +107,8 @@ def _build_styles() -> dict[str, ParagraphStyle]:
             fontName="Courier",
             leading=11,
             alignment=TA_LEFT,
+            wordWrap="CJK",
+            splitLongWords=1,
         ),
         "mono_accent": _style(
             "HW_MonoAccent",
@@ -112,6 +117,8 @@ def _build_styles() -> dict[str, ParagraphStyle]:
             fontName="Courier",
             leading=11,
             alignment=TA_LEFT,
+            wordWrap="CJK",
+            splitLongWords=1,
         ),
         "label": _style(
             "HW_Label",
@@ -177,6 +184,8 @@ def _build_styles() -> dict[str, ParagraphStyle]:
             fontName="Courier",
             leading=10,
             alignment=TA_LEFT,
+            wordWrap="CJK",
+            splitLongWords=1,
         ),
         "right": _style(
             "HW_Right",
@@ -198,18 +207,17 @@ def _status_color(status: str) -> Any:
 
 
 def _short_hash(h: str | None) -> str:
-    if not h or len(h) < 16:
-        return h or "—"
-    return f"{h[:8]}…{h[-8:]}"
+    return h or "—"
 
 
 def _truncate_path(path: str, max_len: int = 55) -> str:
-    """Shorten very long paths for table display."""
-    if len(path) <= max_len:
-        return path
-    # Keep start and end, insert ellipsis in the middle
-    keep = (max_len - 3) // 2
-    return f"{path[:keep]}…{path[-keep:]}"
+    """Compatibility helper: retain full paths and rely on wrapped PDF cells."""
+    return path
+
+
+def _safe(value: Any) -> str:
+    """Escape stored/user-controlled values before inserting them into Paragraph markup."""
+    return escape(str(value if value is not None else "—"))
 
 
 def _fmt_ts(iso: str | None) -> str:
@@ -234,9 +242,9 @@ def _fmt_size(size: int | None) -> str:
 
 def _overall_verdict_style(status: str, styles: dict) -> ParagraphStyle:
     s = status.upper()
-    if s in ("CLEAN", "UNCHANGED"):
+    if s in ("SECURE", "CLEAN", "UNCHANGED"):
         return styles["status_ok"]
-    if s in ("MODIFIED", "NEW"):
+    if s in ("ALERT", "MODIFIED", "NEW", "WARNING"):
         return styles["status_warn"]
     return styles["status_bad"]
 
@@ -270,27 +278,53 @@ class ReportService:
             scan = history[0]  # most recent
 
         baseline_info = self.store.get_baseline()
-        targets = self.store.get_targets()
-        events = self.store.get_events()
+        targets = list(scan.get("targets") or self.store.get_targets())
+        events = self._events_since_scan(self.store.get_events(), scan)
+        generated_at = datetime.now(timezone.utc).isoformat()
 
         # --- output filename ------------------------------------------------
         ts_slug = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        report_id = str(uuid.uuid4())[:8]
+        report_id = str(uuid.uuid4())
         filename = f"hashwatch_report_{ts_slug}_{report_id}.pdf"
         output_path = REPORTS_DIR / filename
 
         # --- build PDF -------------------------------------------------------
-        self._build_pdf(output_path, scan, baseline_info, targets, events)
+        self._build_pdf(output_path, scan, baseline_info, targets, events, generated_at)
 
         logger.info("PDF report generated: %s", output_path)
         return {
             "report_id": report_id,
             "filename": filename,
             "scan_id": scan.get("scan_id"),
-            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "generated_at": generated_at,
             "file_path": str(output_path),
             "file_size_bytes": output_path.stat().st_size,
         }
+
+    @staticmethod
+    def _events_since_scan(events: list[dict], scan: dict) -> list[dict]:
+        """Include recorded events from the scan timestamp through report generation."""
+        scanned_at = scan.get("scanned_at")
+        if not scanned_at:
+            return []
+        try:
+            lower_bound = datetime.fromisoformat(str(scanned_at).replace("Z", "+00:00"))
+        except ValueError:
+            return []
+        if lower_bound.tzinfo is None:
+            lower_bound = lower_bound.replace(tzinfo=timezone.utc)
+
+        relevant = []
+        for event in events:
+            try:
+                event_at = datetime.fromisoformat(str(event.get("timestamp", "")).replace("Z", "+00:00"))
+                if event_at.tzinfo is None:
+                    event_at = event_at.replace(tzinfo=timezone.utc)
+                if event_at >= lower_bound:
+                    relevant.append(event)
+            except ValueError:
+                continue
+        return relevant
 
     def list_reports(self) -> list[dict[str, Any]]:
         """Return a list of previously generated PDF reports."""
@@ -315,6 +349,7 @@ class ReportService:
         baseline_info: dict[str, Any] | None,
         targets: list[str],
         events: list[dict[str, Any]],
+        generated_at: str,
     ) -> None:
         """Compose the full PDF document and write it to output_path."""
         styles = _build_styles()
@@ -336,7 +371,7 @@ class ReportService:
         story = []
 
         # ---- header -------------------------------------------------------
-        story += self._build_header(styles, scan)
+        story += self._build_header(styles, scan, generated_at)
 
         # ---- executive summary / verdict -----------------------------------
         story += self._build_verdict(styles, scan)
@@ -345,7 +380,7 @@ class ReportService:
         story += self._build_stats_table(styles, scan, page_w, margin)
 
         # ---- baseline info ------------------------------------------------
-        story += self._build_baseline_section(styles, baseline_info, targets)
+        story += self._build_baseline_section(styles, baseline_info, targets, scan)
 
         # ---- monitored targets --------------------------------------------
         story += self._build_targets_section(styles, targets, page_w, margin)
@@ -357,10 +392,9 @@ class ReportService:
         story += self._build_events_section(styles, events, page_w, margin)
 
         # ---- recommendations / footer ------------------------------------
-        story += self._build_recommendations(styles, scan)
-        story += self._build_footer(styles)
+        story += self._build_conclusion(styles, scan)
 
-        doc.build(story)
+        doc.build(story, onFirstPage=self._draw_page, onLaterPages=self._draw_page)
 
     # ------------------------------------------------------------------
     # Section builders

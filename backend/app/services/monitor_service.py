@@ -7,6 +7,7 @@ or automatically updates the trusted baseline.
 
 from datetime import datetime, timezone
 import logging
+import os
 from pathlib import Path
 import threading
 import time
@@ -17,7 +18,7 @@ from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
 from app.core.config import DATA_DIR, REPORTS_DIR
-from app.core.scanner import normalize_path_key, validate_user_path
+from app.core.scanner import contains_symlink, normalize_path_key, validate_user_path
 from app.storage.json_store import JsonStore
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ def _make_event(
     file_path: Optional[str] = None,
 ) -> dict[str, Any]:
     return {
-        "event_id": str(uuid.uuid4())[:10],
+        "event_id": str(uuid.uuid4()),
         "event_type": event_type,
         "file_path": file_path,
         "timestamp": _now_iso(),
@@ -67,7 +68,7 @@ class _HashwatchEventHandler(FileSystemEventHandler):
     def _is_path_monitored(self, path_str: str) -> bool:
         try:
             candidate = Path(path_str)
-            if candidate.is_symlink():
+            if contains_symlink(candidate):
                 return False
             key = normalize_path_key(candidate)
         except OSError:
@@ -76,21 +77,28 @@ class _HashwatchEventHandler(FileSystemEventHandler):
         # Exclude internal HASHWATCH data/reports unless explicitly selected
         for internal in (DATA_DIR, REPORTS_DIR):
             internal_key = normalize_path_key(internal)
-            if internal_key not in self.explicit_keys and key.startswith(internal_key):
+            if internal_key not in self.explicit_keys and self._is_within(key, internal_key):
                 return False
 
         if key in self.allowed_files:
             return True
 
         for dir_key in self.allowed_dirs:
-            if key.startswith(dir_key):
+            if self._is_within(key, dir_key):
                 return True
 
         return False
 
+    @staticmethod
+    def _is_within(candidate_key: str, root_key: str) -> bool:
+        try:
+            return os.path.commonpath((candidate_key, root_key)) == root_key
+        except ValueError:
+            return False
+
     def _should_record(self, event_type: str, path_str: str) -> bool:
         now = time.monotonic()
-        dedup_key = (event_type, path_str.lower())
+        dedup_key = (event_type, os.path.normcase(path_str))
         with self._lock:
             last = self._recent.get(dedup_key)
             if last is not None and (now - last) < DEBOUNCE_SECONDS:
@@ -113,7 +121,10 @@ class _HashwatchEventHandler(FileSystemEventHandler):
             description=description,
             file_path=path_str,
         )
-        self.store.append_event(event)
+        try:
+            self.store.append_event(event)
+        except OSError:
+            logger.exception("Unable to persist filesystem event %s", event_type)
 
     def on_created(self, event: FileSystemEvent) -> None:
         if event.is_directory:
@@ -192,23 +203,27 @@ class MonitorService:
             allowed_dirs: set[str] = set()
             explicit_keys: set[str] = set()
             watch_roots: dict[str, tuple[Path, bool]] = {}
-            valid_targets: list[str] = []
+            target_roots: dict[str, str] = {}
+            valid_targets: dict[str, str] = {}
 
             for raw in targets:
                 try:
                     resolved = validate_user_path(raw)
                     key = normalize_path_key(resolved)
                     explicit_keys.add(key)
-                    valid_targets.append(str(resolved))
 
                     if resolved.is_file():
                         allowed_files.add(key)
                         parent_key = normalize_path_key(resolved.parent)
                         if parent_key not in watch_roots:
                             watch_roots[parent_key] = (resolved.parent, False)
+                        target_roots[key] = parent_key
+                        valid_targets[key] = str(resolved)
                     elif resolved.is_dir():
                         allowed_dirs.add(key)
                         watch_roots[key] = (resolved, True)
+                        target_roots[key] = key
+                        valid_targets[key] = str(resolved)
                 except (ValueError, FileNotFoundError, OSError) as exc:
                     logger.warning("Skipping inaccessible monitor target %r: %s", raw, exc)
                     self.store.append_event(
@@ -231,12 +246,17 @@ class MonitorService:
                 explicit_keys=explicit_keys,
             )
 
-            for watch_path, recursive in watch_roots.values():
+            scheduled_roots = 0
+            schedule_errors: list[str] = []
+            scheduled_root_keys: set[str] = set()
+            for root_key, (watch_path, recursive) in watch_roots.items():
                 try:
                     observer.schedule(handler, str(watch_path), recursive=recursive)
-                except OSError as exc:
+                    scheduled_roots += 1
+                    scheduled_root_keys.add(root_key)
+                except (OSError, RuntimeError, ValueError) as exc:
                     logger.error("Failed to schedule watch on %s: %s", watch_path, exc)
-                    self._last_error = str(exc)
+                    schedule_errors.append(f"{watch_path}: {exc}")
                     self.store.append_event(
                         _make_event(
                             event_type="ERROR",
@@ -246,18 +266,36 @@ class MonitorService:
                         )
                     )
 
-            observer.start()
+            if scheduled_roots == 0:
+                self._last_error = "; ".join(schedule_errors) or "No filesystem paths could be watched."
+                raise ValueError(f"Unable to start monitoring: {self._last_error}")
+
+            try:
+                observer.start()
+            except (OSError, RuntimeError) as exc:
+                self._last_error = str(exc)
+                self.store.append_event(
+                    _make_event(
+                        event_type="ERROR",
+                        severity="HIGH",
+                        description=f"Unable to start filesystem watcher: {exc}",
+                    )
+                )
+                raise ValueError(f"Unable to start filesystem watcher: {exc}") from exc
             self._observer = observer
             self._active = True
             self._started_at = _now_iso()
-            self._watched_targets = valid_targets
-            self._last_error = None
+            self._watched_targets = [
+                path for key, path in valid_targets.items()
+                if target_roots.get(key) in scheduled_root_keys
+            ]
+            self._last_error = "; ".join(schedule_errors) or None
 
             self.store.append_event(
                 _make_event(
                     event_type="MONITOR_STARTED",
                     severity="INFO",
-                    description=f"Real-time monitoring started for {len(valid_targets)} target(s).",
+                    description=f"Real-time monitoring started for {len(self._watched_targets)} target(s).",
                 )
             )
             return self.get_status_unlocked()
@@ -272,6 +310,9 @@ class MonitorService:
             try:
                 self._observer.stop()
                 self._observer.join(timeout=3.0)
+                if self._observer.is_alive():
+                    self._last_error = "Filesystem observer did not stop within 3 seconds."
+                    logger.error(self._last_error)
             except Exception as exc:
                 logger.warning("Error while stopping watchdog observer: %s", exc)
                 self._last_error = str(exc)

@@ -32,7 +32,7 @@ export function SettingsPage({ online }) {
     >
       <div className="border-b border-hw-border pb-4 flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-hw-text">System & Security Configuration</h2>
+          <h2 className="text-lg font-semibold text-hw-text">System &amp; Security Configuration</h2>
           <p className="text-xs text-hw-text-secondary mt-0.5">
             Active runtime posture of the HASHWATCH security engine.
           </p>
@@ -48,7 +48,7 @@ export function SettingsPage({ online }) {
         </span>
       </div>
 
-      <div className="divide-y divide-hw-border/60">
+      <div className="divide-y divide-hw-border/50">
         {rows.map((row) => {
           const Icon = row.icon;
           return (
@@ -57,7 +57,7 @@ export function SettingsPage({ online }) {
               className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-lg bg-hw-bg-secondary border border-hw-border flex items-center justify-center text-hw-accent shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-hw-accent/10 border border-hw-accent/25 flex items-center justify-center text-hw-accent shrink-0">
                   <Icon className="w-4 h-4" />
                 </div>
                 <div>
@@ -65,7 +65,7 @@ export function SettingsPage({ online }) {
                   <p className="text-xs text-hw-text-secondary mt-0.5">{row.description}</p>
                 </div>
               </div>
-              <span className="font-mono text-xs text-hw-text bg-hw-bg-secondary border border-hw-border rounded-md px-3 py-1.5 shrink-0">
+              <span className="font-mono text-xs text-hw-text bg-hw-bg border border-hw-border rounded-md px-3 py-1.5 shrink-0">
                 {row.value}
               </span>
             </div>

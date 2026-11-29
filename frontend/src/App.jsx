@@ -54,6 +54,8 @@ function App() {
     last_error: null,
   });
   const [securityEvents, setSecurityEvents] = useState([]);
+  const [eventsLoading, setEventsLoading] = useState(true);
+  const [eventsError, setEventsError] = useState('');
 
   const [toast, setToast] = useState(null);
   const [confirmReplaceOpen, setConfirmReplaceOpen] = useState(false);
@@ -64,6 +66,25 @@ function App() {
     setTimeout(() => {
       setToast((prev) => (prev?.message === message ? null : prev));
     }, 5000);
+  }, []);
+
+  const refreshEvents = useCallback(async (showLoading = false) => {
+    if (showLoading) setEventsLoading(true);
+    try {
+      const [monStat, evts] = await Promise.all([
+        getMonitoringStatus(),
+        getSecurityEvents(),
+      ]);
+      setMonitorStatus(monStat);
+      setSecurityEvents(evts.events || []);
+      setEventsError('');
+      return true;
+    } catch (err) {
+      setEventsError(err.message || 'Unable to load security events.');
+      return false;
+    } finally {
+      if (showLoading) setEventsLoading(false);
+    }
   }, []);
 
   const refreshAll = useCallback(async () => {
@@ -85,11 +106,14 @@ function App() {
       setScanHistory(hist.scans || []);
       setMonitorStatus(monStat);
       setSecurityEvents(evts.events || []);
+      setEventsError('');
     } catch (err) {
       setOnline(false);
+      setEventsError(err.message || 'Unable to load security events.');
       showToast('error', err.message || 'Backend engine is unreachable at 127.0.0.1:8000');
     } finally {
       setLoading(false);
+      setEventsLoading(false);
     }
   }, [showToast]);
 
@@ -100,30 +124,19 @@ function App() {
   // Lightweight polling while real-time watchdog monitoring is active
   useEffect(() => {
     if (!monitorStatus?.active || !online) return undefined;
-    const timer = setInterval(async () => {
-      try {
-        const [monStat, evts] = await Promise.all([
-          getMonitoringStatus(),
-          getSecurityEvents(),
-        ]);
-        setMonitorStatus(monStat);
-        setSecurityEvents(evts.events || []);
-      } catch {
-        // Ignore transient poll errors; full refresh handles offline state
-      }
-    }, 3000);
+    const timer = setInterval(() => { refreshEvents(); }, 3000);
     return () => clearInterval(timer);
-  }, [monitorStatus?.active, online]);
+  }, [monitorStatus?.active, online, refreshEvents]);
 
   const handleStartMonitoring = async () => {
     setBusyAction('monitor');
     try {
       const status = await startMonitoring();
       setMonitorStatus(status);
-      const evts = await getSecurityEvents();
-      setSecurityEvents(evts.events || []);
+      await refreshEvents();
       showToast('success', 'Real-time monitoring started.');
     } catch (err) {
+      setEventsError(err.message || 'Unable to start monitoring.');
       showToast('error', err.message);
     } finally {
       setBusyAction('');
@@ -135,10 +148,10 @@ function App() {
     try {
       const status = await stopMonitoring();
       setMonitorStatus(status);
-      const evts = await getSecurityEvents();
-      setSecurityEvents(evts.events || []);
+      await refreshEvents();
       showToast('success', 'Real-time monitoring stopped.');
     } catch (err) {
+      setEventsError(err.message || 'Unable to stop monitoring.');
       showToast('error', err.message);
     } finally {
       setBusyAction('');
@@ -213,7 +226,7 @@ function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-hw-bg text-hw-text flex">
+      <div className="min-h-screen bg-hw-bg text-hw-text flex app-backdrop">
         {/* Desktop Sidebar */}
         <Sidebar
           activePage={activePage}
@@ -240,7 +253,7 @@ function App() {
                 className="relative w-64 bg-hw-bg-secondary border-r border-hw-border h-full p-4 flex flex-col"
               >
                 <div className="flex items-center justify-between mb-6">
-                  <span className="text-sm font-bold text-hw-text">HASHWATCH</span>
+                  <span className="text-sm font-bold tracking-[.14em] text-hw-text">HASHWATCH</span>
                   <button
                     type="button"
                     onClick={() => setMobileNavOpen(false)}
@@ -328,7 +341,7 @@ function App() {
             )}
           </AnimatePresence>
 
-          <main className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 py-6">
+          <main className="flex-1 max-w-[1560px] w-full mx-auto px-4 sm:px-7 lg:px-9 py-7">
             <AnimatePresence mode="wait">
               <motion.div
                 key={activePage}
@@ -342,6 +355,7 @@ function App() {
                     dashboard={dashboard}
                     filesData={filesData}
                     scanHistory={scanHistory}
+                    securityEvents={securityEvents}
                     busyAction={busyAction}
                     online={online}
                     onRunScan={handleRunScan}
@@ -381,6 +395,9 @@ function App() {
                   <SecurityEventsPage
                     monitorStatus={monitorStatus}
                     securityEvents={securityEvents}
+                    loading={eventsLoading}
+                    error={eventsError}
+                    onRefresh={() => refreshEvents(true)}
                     busyAction={busyAction}
                     online={online}
                     hasTargets={(filesData.targets || []).length > 0}

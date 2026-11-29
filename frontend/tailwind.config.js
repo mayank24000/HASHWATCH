@@ -7,28 +7,28 @@ export default {
         hw: {
           // ── Tactical Modern Brand Palette ─────────────────────────
           // Primary surfaces (Deep Forest)
-          bg:            '#0E1F1F',   // main app background (Deep Forest lightened slightly)
-          'bg-secondary':'#142B2B',   // secondary bg — exact Deep Forest brand colour
-          card:          '#1A3333',   // panel / card surface
-          'card-elevated':'#1F3B3B',  // raised card / hover surface
+          bg:            '#080B12',
+          'bg-secondary':'#0D121C',
+          card:          '#111927',
+          'card-elevated':'#172235',
 
           // Brand accent (Amber)
-          accent:        '#FFB547',   // primary CTA, active nav, highlights
-          'accent-hover':'#FFCA7A',   // lighter amber for hover states
+          accent:        '#73E0FF',
+          'accent-hover':'#A0EBFF',
 
           // Text / Mist family
-          text:          '#E8F1E8',   // primary text — Mist
-          'text-secondary':'#ADBDAD', // subdued text — desaturated mist
-          'text-muted':  '#6B857A',   // muted — green-gray
+          text:          '#F0F5FF',
+          'text-secondary':'#A5B3C9',
+          'text-muted':  '#77869E',
 
           // Semantic status colours (restrained palette — no neon)
-          success: '#6EC98F',          // soft green
-          warning: '#FFB547',          // amber — same as accent
-          danger:  '#E0665A',          // muted red-coral
+          success: '#65E6A5',
+          warning: '#F5B95C',
+          danger:  '#FF647C',
 
           // Borders
-          border:       '#243E3E',     // default border — deep green-gray
-          'border-strong':'#2E5050',   // stronger border for elevated elements
+          border:       '#202B3C',
+          'border-strong':'#34445D',
         },
       },
       fontFamily: {
